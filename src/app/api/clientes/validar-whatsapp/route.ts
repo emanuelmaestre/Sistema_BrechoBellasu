@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth } from "@/lib/with-auth"
-
-const limpaHeader = (s: string) => s.replace(/[^\x21-\x7E]/g, "")
-const INSTANCE_ID  = () => limpaHeader(process.env.ZAPI_INSTANCE_ID  ?? "")
-const TOKEN        = () => limpaHeader(process.env.ZAPI_TOKEN        ?? "")
-const CLIENT_TOKEN = () => limpaHeader(process.env.ZAPI_CLIENT_TOKEN ?? "")
-const BASE         = () => `https://api.z-api.io/instances/${INSTANCE_ID()}/token/${TOKEN()}`
+import { authHeaders, zapiBase, zapiConfigurado } from "@/lib/zapi"
 
 export const dynamic = "force-dynamic"
 
@@ -20,14 +15,14 @@ export const POST = withAuth(async (req: NextRequest) => {
     return NextResponse.json({ valido: false, erro: "Número fora do formato esperado." })
   }
 
-  if (!INSTANCE_ID() || !TOKEN()) {
+  if (!zapiConfigurado()) {
     return NextResponse.json({ valido: null, erro: "Z-API não configurada." })
   }
 
   try {
-    const res = await fetch(`${BASE()}/phone-exists/${phone}`, {
+    const res = await fetch(`${zapiBase()}/phone-exists/${phone}`, {
       method: "GET",
-      headers: { "Client-Token": CLIENT_TOKEN(), "Content-Type": "application/json" },
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
       signal: AbortSignal.timeout(8_000),
     })
 

@@ -1,13 +1,13 @@
 ﻿import { NextResponse } from "next/server"
 import { withAdminAuth } from "@/lib/with-auth"
-import { testarConexao } from "@/lib/zapi"
+import { testarConexao, zapiConfigurado } from "@/lib/zapi"
 
 export const dynamic = "force-dynamic"
 
 // GET /api/configuracoes/zapi — Retorna info da instância Z-API
 export const GET = withAdminAuth(async () => {
   const instanceId = process.env.ZAPI_INSTANCE_ID ?? ""
-  const configurado = !!instanceId && !!process.env.ZAPI_TOKEN
+  const configurado = zapiConfigurado()
 
   return NextResponse.json({
     configurado,

@@ -4,6 +4,7 @@ import { withAdminAuth } from "@/lib/with-auth"
 import { verificarTokenGoogle } from "@/lib/google-contacts"
 import { obterGoogleRefreshToken } from "@/lib/google-refresh-token"
 import { sfUsuario } from "@/lib/superfrete"
+import { testarConexao, zapiConfigurado } from "@/lib/zapi"
 
 export const dynamic = "force-dynamic"
 
@@ -59,27 +60,11 @@ async function checkMelhorEnvio(): Promise<IntegracaoStatus> {
 }
 
 async function checkZApi(): Promise<IntegracaoStatus> {
-  const instanceId = limpaHeader(process.env.ZAPI_INSTANCE_ID ?? "")
-  const instanceToken = limpaHeader(process.env.ZAPI_TOKEN ?? "")
-  const clientToken = limpaHeader(process.env.ZAPI_CLIENT_TOKEN ?? "")
-  if (!instanceId || !instanceToken) return { id: "zapi", nome: "Z-API (WhatsApp)", descricao: "Envio de mensagens WhatsApp", conectado: false, configurado: false, detalhe: "Instância ou token não configurados" }
+  const base = { id: "zapi", nome: "Z-API Omni (WhatsApp)", descricao: "Envio de mensagens WhatsApp" }
+  if (!zapiConfigurado()) return { ...base, conectado: false, configurado: false, detalhe: "Canal, token ou Secret Key não configurados" }
   const t0 = Date.now()
-  try {
-    const res = await fetch(`https://api.z-api.io/instances/${instanceId}/token/${instanceToken}/status`, {
-      headers: { "Client-Token": clientToken },
-      signal: AbortSignal.timeout(4000),
-    })
-    const json = await res.json().catch(() => ({}))
-    const connected = json?.connected === true || json?.status === "connected" || json?.value === "CONNECTED"
-    return {
-      id: "zapi", nome: "Z-API (WhatsApp)", descricao: "Envio de mensagens WhatsApp",
-      conectado: res.ok && connected, configurado: true,
-      detalhe: connected ? "Instância conectada" : (json?.message ?? json?.value ?? `HTTP ${res.status}`),
-      latencia: Date.now() - t0,
-    }
-  } catch {
-    return { id: "zapi", nome: "Z-API (WhatsApp)", descricao: "Envio de mensagens WhatsApp", conectado: false, configurado: true, detalhe: "Timeout ou erro de rede" }
-  }
+  const { conectado, detalhe } = await testarConexao(4000)
+  return { ...base, conectado, configurado: true, detalhe, latencia: Date.now() - t0 }
 }
 
 async function checkOpenAI(): Promise<IntegracaoStatus> {

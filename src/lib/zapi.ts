@@ -1,7 +1,16 @@
 // ══════════════════════════════════════════════════════════════════
-// Z-API Client — serviço centralizado de envio de WhatsApp.
+// Z-API Omni Client — serviço centralizado de envio de WhatsApp.
 // Todas as funções são assíncronas e não travam a UI.
 // Registra log de cada disparo na tabela whatsapp_log.
+//
+// Usa a camada de compatibilidade Z-API do Omni (zapi.omni.z-api.io):
+// mesmas rotas e payloads da Z-API clássica, mas autenticação por
+// "Authorization: Bearer <Secret Key>" no lugar do header Client-Token.
+//   ZAPI_INSTANCE_ID → ID do canal no Omni
+//   ZAPI_TOKEN       → token do canal
+//   ZAPI_SECRET_KEY  → Secret Key do workspace (sk_live_...)
+// A rota /status não existe na compatibilidade para canais WhatsApp Web,
+// por isso o teste de conexão usa a API nativa (api.omni.z-api.io).
 // ══════════════════════════════════════════════════════════════════
 import { createServerClient } from "./supabase"
 
@@ -12,8 +21,28 @@ const limpaHeader = (s: string) => s.replace(/[^\x21-\x7E]/g, "")
 
 const INSTANCE_ID   = () => limpaHeader(process.env.ZAPI_INSTANCE_ID   ?? "")
 const TOKEN         = () => limpaHeader(process.env.ZAPI_TOKEN         ?? "")
-const CLIENT_TOKEN  = () => limpaHeader(process.env.ZAPI_CLIENT_TOKEN  ?? "")
-const BASE          = () => `https://api.z-api.io/instances/${INSTANCE_ID()}/token/${TOKEN()}`
+const SECRET_KEY    = () => limpaHeader(process.env.ZAPI_SECRET_KEY    ?? "")
+const BASE          = () => `https://zapi.omni.z-api.io/instances/${INSTANCE_ID()}/token/${TOKEN()}`
+
+/** URL base das rotas no formato Z-API (send-text, phone-exists...). */
+export const zapiBase = BASE
+
+/** Header de autenticação do Omni. */
+export function authHeaders(): Record<string, string> {
+  return { Authorization: `Bearer ${SECRET_KEY()}` }
+}
+
+/** true se canal, token e Secret Key estão configurados. */
+export function zapiConfigurado(): boolean {
+  return !!INSTANCE_ID() && !!TOKEN() && !!SECRET_KEY()
+}
+
+/** Extensão do arquivo para a rota /send-document/{extension}. */
+function extensaoDocumento(nome: string, url: string): string {
+  const doNome = nome.match(/\.([a-z0-9]{1,8})$/i)?.[1]
+  const daUrl = url.split(/[?#]/)[0].match(/\.([a-z0-9]{1,8})$/i)?.[1]
+  return (doNome ?? daUrl ?? "pdf").toLowerCase()
+}
 
 // ── Tipos ────────────────────────────────────────────────────
 export interface ZAPIResult {
@@ -90,7 +119,7 @@ async function resolverNumeroWhatsApp(telefone: string): Promise<{ ok: boolean; 
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
     try {
       const res = await fetch(`${BASE()}/phone-exists/${bruto}`, {
-        headers: { "Client-Token": CLIENT_TOKEN() },
+        headers: { ...authHeaders() },
         signal: AbortSignal.timeout(10000),
       })
       const json = await res.json().catch(() => ({})) as { exists?: boolean; phone?: string | null }
@@ -126,7 +155,7 @@ export async function enviarTexto(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Client-Token": CLIENT_TOKEN(),
+        ...authHeaders(),
       },
       body: JSON.stringify({ phone, message: mensagem }),
       signal: AbortSignal.timeout(15000),
@@ -170,11 +199,11 @@ export async function enviarDocumento(
   }
   const phone = resolvido.phone
   try {
-    const res = await fetch(`${BASE()}/send-document/${encodeURIComponent(documentUrl)}`, {
+    const res = await fetch(`${BASE()}/send-document/${extensaoDocumento(documentName, documentUrl)}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Client-Token": CLIENT_TOKEN(),
+        ...authHeaders(),
       },
       body: JSON.stringify({
         phone,
@@ -221,7 +250,7 @@ export async function enviarLink(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Client-Token": CLIENT_TOKEN(),
+        ...authHeaders(),
       },
       body: JSON.stringify({
         phone,
@@ -266,7 +295,7 @@ export async function enviarImagem(
   try {
     const res = await fetch(`${BASE()}/send-image`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Client-Token": CLIENT_TOKEN() },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ phone, image: imagemUrl, caption }),
       signal: AbortSignal.timeout(30000),
     })
@@ -304,7 +333,7 @@ export async function enviarVideo(
   try {
     const res = await fetch(`${BASE()}/send-video`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Client-Token": CLIENT_TOKEN() },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ phone, video: videoUrl, caption }),
       signal: AbortSignal.timeout(45000),
     })
@@ -326,16 +355,30 @@ export async function enviarVideo(
   }
 }
 
-/** Testa conexão da instância Z-API */
-export async function testarConexao(): Promise<{ conectado: boolean; detalhe: string }> {
+/**
+ * Testa a conexão do canal WhatsApp no Omni.
+ * Usa a API nativa (GET /v1/channels/{id}/zapi/status), porque a rota
+ * /status da compatibilidade ainda responde 422 para canais WhatsApp Web.
+ */
+export async function testarConexao(timeoutMs = 8000): Promise<{ conectado: boolean; detalhe: string; httpStatus?: number }> {
+  if (!zapiConfigurado()) return { conectado: false, detalhe: "Canal, token ou Secret Key do Omni não configurados" }
   try {
-    const res = await fetch(`${BASE()}/status`, {
-      headers: { "Client-Token": CLIENT_TOKEN() },
-      signal: AbortSignal.timeout(8000),
+    const res = await fetch(`https://api.omni.z-api.io/v1/channels/${INSTANCE_ID()}/zapi/status`, {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(timeoutMs),
     })
-    const json = await res.json().catch(() => ({}))
-    const connected = json?.connected === true || json?.status === "connected" || json?.value === "CONNECTED"
-    return { conectado: connected, detalhe: connected ? "Instância conectada" : (json?.message ?? json?.value ?? "Desconectado") }
+    const json = await res.json().catch(() => ({})) as {
+      connected?: boolean; smartphoneConnected?: boolean; error?: string; message?: string
+    }
+    const conectado = res.ok && json.connected === true
+    if (conectado) {
+      const detalhe = json.smartphoneConnected === false ? "Canal conectado (celular sem internet)" : "Canal conectado"
+      return { conectado, detalhe, httpStatus: res.status }
+    }
+    const detalhe = res.status === 401 || res.status === 403
+      ? "Secret Key do Omni recusada"
+      : (json.message ?? json.error ?? `Desconectado (HTTP ${res.status})`)
+    return { conectado: false, detalhe, httpStatus: res.status }
   } catch (e) {
     return { conectado: false, detalhe: e instanceof Error ? e.message : "Erro de conexão" }
   }

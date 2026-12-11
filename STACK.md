@@ -131,7 +131,7 @@
 | Serviço | Finalidade |
 |---|---|
 | **Supabase** | Banco de dados PostgreSQL + Storage |
-| **Z-API** | Envio de mensagens via WhatsApp |
+| **Z-API Omni** | Envio de mensagens via WhatsApp (camada de compatibilidade Z-API) |
 | **Melhor Envio** | Cálculo de frete + Etiquetas de envio |
 | **OpenAI** | Agente de IA |
 | **Vercel** | Hospedagem e deploy |
@@ -148,9 +148,9 @@
 | `JWT_SECRET` | Segredo para geração de tokens JWT |
 | `OPENAI_API_KEY` | Chave da API OpenAI |
 | `NEXT_PUBLIC_APP_URL` | URL pública da aplicação |
-| `ZAPI_INSTANCE_ID` | ID da instância Z-API |
-| `ZAPI_TOKEN` | Token da instância Z-API |
-| `ZAPI_CLIENT_TOKEN` | Client token Z-API |
+| `ZAPI_INSTANCE_ID` | ID do canal no Z-API Omni |
+| `ZAPI_TOKEN` | Token do canal no Z-API Omni |
+| `ZAPI_SECRET_KEY` | Secret Key do workspace Omni (Bearer) |
 | `MELHOR_ENVIO_ENV` | Ambiente Melhor Envio (`sandbox` / `production`) |
 | `MELHOR_ENVIO_TOKEN` | Token de autenticação Melhor Envio |
 | `MELHOR_ENVIO_CEP_ORIGEM` | CEP de origem para cálculo de frete |
