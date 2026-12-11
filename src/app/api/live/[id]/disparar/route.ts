@@ -11,6 +11,15 @@ import {
 import { elegivelReenvio, podeReenviar } from "@/lib/live-reenvio"
 import { lerConfigDisparo } from "@/lib/live-config-disparo"
 
+/**
+ * Segunda mensagem da cobrança: a chave em linha própria, com instrução.
+ * Chave em formato de telefone vira link no WhatsApp; tocar nela abre o
+ * menu com "Copiar", que copia só a chave.
+ */
+function mensagemChavePix(chave: string): string {
+  return `🔑 *Copiar chave PIX*\n\n${chave}\n\n👆 Toque na chave acima e escolha *Copiar*.`
+}
+
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
@@ -241,7 +250,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!pagoCreditoTotal && chavePix) {
     await new Promise((r) => setTimeout(r, 1500))
     try {
-      const r = await enviarTexto(numero, chavePix, "aviso_live")
+      const r = await enviarTexto(numero, mensagemChavePix(chavePix), "aviso_live")
       if (!r.ok) console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, r.erro)
     } catch (e) {
       console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, e instanceof Error ? e.message : e)
