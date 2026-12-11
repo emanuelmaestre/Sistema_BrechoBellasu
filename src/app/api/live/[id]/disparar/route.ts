@@ -2,21 +2,14 @@ import { NextRequest, NextResponse } from "next/server"
 import { type SupabaseClient } from "@supabase/supabase-js"
 import { createServerClient } from "@/lib/supabase"
 import { verifyAuth } from "@/lib/auth"
-import { enviarBotaoLink, enviarTexto } from "@/lib/zapi"
+import { enviarTexto } from "@/lib/zapi"
 import {
   buildCompleteMessage,
   type CompraData,
   type ProdutoMensagem,
 } from "@/lib/live-message-builder"
 import { elegivelReenvio, podeReenviar } from "@/lib/live-reenvio"
-import { lerConfigDisparo, salvarConfigDisparo } from "@/lib/live-config-disparo"
-
-// Página pública que mostra a chave PIX com um botão de copiar. O botão
-// de copiar nativo do WhatsApp não chega por QR code; um botão de link
-// para esta página faz o mesmo papel.
-const URL_PIX = `${(process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https://")
-  ? process.env.NEXT_PUBLIC_APP_URL!.replace(/\/$/, "")
-  : "https://brecho-bellasu.vercel.app"}/pix`
+import { lerConfigDisparo } from "@/lib/live-config-disparo"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -203,15 +196,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // ── Envia ──
   let resultadoZap
   try {
-    if (!pagoCreditoTotal && chavePix) {
-      // A página /pix lê a chave da configuração: garante que é a mesma
-      // que vai no texto desta cobrança.
-      const cfg = await lerConfigDisparo()
-      if (cfg.chave_pix.trim() !== chavePix) await salvarConfigDisparo({ chave_pix: chavePix })
-      resultadoZap = await enviarBotaoLink(numero, msgResult.mensagem, URL_PIX, "📋 Copiar chave PIX", "aviso_live")
-    } else {
-      resultadoZap = await enviarTexto(numero, msgResult.mensagem, "aviso_live")
-    }
+    resultadoZap = await enviarTexto(numero, msgResult.mensagem, "aviso_live")
   } catch (e) {
     resultadoZap = { ok: false, erro: e instanceof Error ? e.message : String(e) }
   }

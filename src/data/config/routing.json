@@ -1,6 +1,5 @@
 {
   "publicRoutes": [
-    "/login",
-    "/pix"
+    "/login"
   ]
 }
