@@ -28,6 +28,10 @@ interface ZAPIMessageEvent {
   isStatusReply?: boolean
   isEdit?:     boolean
   isNewsletter?: boolean
+  // Clique em botão (send-button-list / send-button-actions REPLY)
+  buttonsResponseMessage?: { buttonId?: string; message?: string }
+  buttonReply?: { buttonId?: string; message?: string }
+  listResponseMessage?: { selectedRowId?: string; title?: string; message?: string }
 }
 
 
@@ -39,6 +43,11 @@ function extrairTexto(body: ZAPIMessageEvent): string | null {
   // Legenda de imagem
   const cap = body.image?.caption?.trim()
   if (cap) return cap
+  // Clique em botão: o texto do botão vem fora de `text`
+  const botao = body.buttonsResponseMessage?.message?.trim()
+    || body.buttonReply?.message?.trim()
+    || body.listResponseMessage?.title?.trim()
+  if (botao) return botao
   // Áudio: Z-API envia type="audio" — sem transcrição automática, mas registramos que recebeu áudio
   // para futura análise. Por ora retornamos null para áudio sem texto.
   return null
@@ -108,9 +117,20 @@ export async function POST(req: NextRequest) {
 
     // Ignora eventos sem texto
     const texto = extrairTexto(body)
-    if (!texto) return NextResponse.json({ ok: true })
-
     const sb = createServerClient()
+    if (!texto) {
+      // Guarda o payload de formatos ainda não reconhecidos (ex.: clique em
+      // botão num campo novo do Omni) para podermos ajustar o parser.
+      try {
+        await sb.from("whatsapp_log").insert({
+          telefone,
+          tipo: "recebida_desconhecida",
+          mensagem: JSON.stringify(body).substring(0, 1000),
+          status: "enviado",
+        })
+      } catch { /* silencia */ }
+      return NextResponse.json({ ok: true })
+    }
 
     // Registra no log (silencia se tabela não existir)
     try {
