@@ -279,6 +279,53 @@ export async function enviarLink(
   }
 }
 
+/**
+ * Envia texto com um botão de link (send-button-actions, tipo URL).
+ * Rótulo do botão: até 20 caracteres; texto: até 1.024.
+ * Se o Omni recusar a mensagem com botão (400/422, nada foi enviado),
+ * cai para o texto simples, para a cliente não ficar sem o aviso.
+ */
+export async function enviarBotaoLink(
+  telefone: string,
+  mensagem: string,
+  url: string,
+  rotulo: string,
+  tipo: LogTipo = "outro",
+): Promise<ZAPIResult> {
+  const resolvido = await resolverNumeroWhatsApp(telefone)
+  if (!resolvido.ok) {
+    await registrarLog(resolvido.phone, tipo, mensagem, "erro", resolvido.erro)
+    return { ok: false, erro: resolvido.erro }
+  }
+  const phone = resolvido.phone
+  let res: Response
+  try {
+    res = await fetch(`${BASE()}/send-button-actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({
+        phone,
+        message: mensagem.slice(0, 1024),
+        buttonActions: [{ id: "1", type: "URL", url, label: rotulo.slice(0, 20) }],
+      }),
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    await registrarLog(phone, tipo, mensagem, "erro", msg)
+    return { ok: false, erro: msg }
+  }
+  const json = await res.json().catch(() => ({})) as Record<string, unknown>
+  if (res.status === 400 || res.status === 422) {
+    // Mensagem com botão recusada antes do envio: manda como texto.
+    return enviarTexto(phone, mensagem, tipo)
+  }
+  const erroMsg = (json.error || json.message) as string | undefined
+  const ok = res.ok && !json.error && json.value !== false
+  await registrarLog(phone, tipo, mensagem, ok ? "enviado" : "erro", erroMsg ?? (ok ? undefined : `HTTP ${res.status}`), json.messageId as string)
+  return { ok, messageId: json.messageId as string, erro: erroMsg }
+}
+
 /** Envia mensagem com imagem */
 export async function enviarImagem(
   telefone: string,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { type SupabaseClient } from "@supabase/supabase-js"
 import { createServerClient } from "@/lib/supabase"
 import { verifyAuth } from "@/lib/auth"
-import { enviarTexto } from "@/lib/zapi"
+import { enviarBotaoLink } from "@/lib/zapi"
 import { buildAvisoLive, buildAvisoReenvioLive } from "@/lib/live-message-builder"
 import { ordenarFilaAviso } from "@/lib/aviso-fila"
 
@@ -179,7 +179,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   let resultado
   try {
-    resultado = await enviarTexto(cliente.celular, mensagem, "aviso_live")
+    resultado = await enviarBotaoLink(cliente.celular, mensagem, linkFinal, "▶️ Assistir à live", "aviso_live")
   } catch (e) {
     resultado = { ok: false, erro: e instanceof Error ? e.message : String(e), messageId: undefined }
   }
