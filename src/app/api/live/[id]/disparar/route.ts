@@ -234,6 +234,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await sb.from("live_compras").update(essencial).eq("id", compraId)
   }
 
+  // ── Chave PIX sozinha, logo abaixo da cobrança ──
+  // O botão de copiar não chega no WhatsApp por QR code. Uma mensagem só
+  // com a chave (a digitada no campo do disparo) deixa a cliente copiar
+  // segurando o dedo. Falha aqui não desfaz a cobrança, que já saiu.
+  if (!pagoCreditoTotal && chavePix) {
+    await new Promise((r) => setTimeout(r, 1500))
+    try {
+      const r = await enviarTexto(numero, chavePix, "aviso_live")
+      if (!r.ok) console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, r.erro)
+    } catch (e) {
+      console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, e instanceof Error ? e.message : e)
+    }
+  }
+
   // Reenvio não mexe no status da live (ela pode já estar encerrada).
   if (!reenvio) await verificarLiveFinalizada(sb, live_id)
 
