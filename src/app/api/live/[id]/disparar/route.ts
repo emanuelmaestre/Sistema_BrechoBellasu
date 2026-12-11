@@ -2,23 +2,21 @@ import { NextRequest, NextResponse } from "next/server"
 import { type SupabaseClient } from "@supabase/supabase-js"
 import { createServerClient } from "@/lib/supabase"
 import { verifyAuth } from "@/lib/auth"
-import { enviarTexto } from "@/lib/zapi"
+import { enviarBotaoLink, enviarTexto } from "@/lib/zapi"
 import {
   buildCompleteMessage,
   type CompraData,
   type ProdutoMensagem,
 } from "@/lib/live-message-builder"
 import { elegivelReenvio, podeReenviar } from "@/lib/live-reenvio"
-import { lerConfigDisparo } from "@/lib/live-config-disparo"
+import { lerConfigDisparo, salvarConfigDisparo } from "@/lib/live-config-disparo"
 
-/**
- * Segunda mensagem da cobrança: a chave em linha própria, com instrução.
- * Chave em formato de telefone vira link no WhatsApp; tocar nela abre o
- * menu com "Copiar", que copia só a chave.
- */
-function mensagemChavePix(chave: string): string {
-  return `🔑 *Copiar chave PIX*\n\n${chave}\n\n👆 Toque na chave acima e escolha *Copiar*.`
-}
+// Página pública que mostra a chave PIX com um botão de copiar. O botão
+// de copiar nativo do WhatsApp não chega por QR code; um botão de link
+// para esta página faz o mesmo papel.
+const URL_PIX = `${(process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https://")
+  ? process.env.NEXT_PUBLIC_APP_URL!.replace(/\/$/, "")
+  : "https://brecho-bellasu.vercel.app"}/pix`
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -205,7 +203,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // ── Envia ──
   let resultadoZap
   try {
-    resultadoZap = await enviarTexto(numero, msgResult.mensagem, "aviso_live")
+    if (!pagoCreditoTotal && chavePix) {
+      // A página /pix lê a chave da configuração: garante que é a mesma
+      // que vai no texto desta cobrança.
+      const cfg = await lerConfigDisparo()
+      if (cfg.chave_pix.trim() !== chavePix) await salvarConfigDisparo({ chave_pix: chavePix })
+      resultadoZap = await enviarBotaoLink(numero, msgResult.mensagem, URL_PIX, "📋 Copiar chave PIX", "aviso_live")
+    } else {
+      resultadoZap = await enviarTexto(numero, msgResult.mensagem, "aviso_live")
+    }
   } catch (e) {
     resultadoZap = { ok: false, erro: e instanceof Error ? e.message : String(e) }
   }
@@ -241,20 +247,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     if (pagoCreditoTotal) essencial.pagamento_status = "PAGO"
     await sb.from("live_compras").update(essencial).eq("id", compraId)
-  }
-
-  // ── Chave PIX sozinha, logo abaixo da cobrança ──
-  // O botão de copiar não chega no WhatsApp por QR code. Uma mensagem só
-  // com a chave (a digitada no campo do disparo) deixa a cliente copiar
-  // segurando o dedo. Falha aqui não desfaz a cobrança, que já saiu.
-  if (!pagoCreditoTotal && chavePix) {
-    await new Promise((r) => setTimeout(r, 1500))
-    try {
-      const r = await enviarTexto(numero, mensagemChavePix(chavePix), "aviso_live")
-      if (!r.ok) console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, r.erro)
-    } catch (e) {
-      console.error(`[disparar] compra ${compraId}: chave PIX não enviada —`, e instanceof Error ? e.message : e)
-    }
   }
 
   // Reenvio não mexe no status da live (ela pode já estar encerrada).
