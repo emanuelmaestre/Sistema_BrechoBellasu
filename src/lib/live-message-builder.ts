@@ -280,9 +280,12 @@ ${blocoDeadline}
 
 📍 Retirada: R. Florêncio de Abreu, 640 – Centro – Rib. Preto/SP
 🗺️ Mapa: ${MAPA_LINK}
+
 🕐 ${HORARIO_LINHA_1}
 ${HORARIO_LINHA_2}
+
 🛵 Entrega: R$ 15,00 (Rib. Preto) | Outras cidades a combinar
+
 ⚠️ Promoção não tem troca. Obrigada! Até a próxima! 💖`
 }
 
