@@ -1224,7 +1224,7 @@ function CampanhaWhatsApp() {
 
   // Confirmação de disparo
   const [modalDisparo, setModalDisparo] = useState(false)
-  const [fila, setFila] = useState<{ total: number; duracaoMinMin: number; duracaoMinMax: number } | null>(null)
+  const [fila, setFila] = useState<{ total: number; duracaoMinMin: number; duracaoMinMax: number; fora_por_grupo?: number } | null>(null)
   const [carregandoFila, setCarregandoFila] = useState(false)
 
   // Histórico
@@ -1347,7 +1347,12 @@ function CampanhaWhatsApp() {
     if (uploading) { setErro("Aguarde o upload da mídia terminar."); return }
     setCarregandoFila(true); setErro(null)
     try {
-      const r = await apiGet<{ total: number; duracaoMinMin: number; duracaoMinMax: number }>("/admin/broadcast")
+      // Link que a campanha vai mandar (botão ou o primeiro do texto): se for
+      // convite de grupo, o servidor já tira quem está no grupo ou saiu.
+      const link = (!midiaTipo && botaoUrl.trim()) || texto.match(/https?:\/\/\S+/)?.[0] || ""
+      const r = await apiGet<{ total: number; duracaoMinMin: number; duracaoMinMax: number; fora_por_grupo?: number }>(
+        "/admin/broadcast", link ? { link } : undefined,
+      )
       setFila(r); setModalDisparo(true)
     } catch { setErro("Não foi possível carregar a lista de clientes.") }
     finally { setCarregandoFila(false) }
@@ -1845,6 +1850,12 @@ function CampanhaWhatsApp() {
                     initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                     className="text-5xl font-black" style={{ color: "#25d366" }}>{fila.total}</motion.p>
                   <p className="text-xs mt-1 font-bold" style={{ color: "var(--text-muted)" }}>clientes com WhatsApp autorizado</p>
+                  {!!fila.fora_por_grupo && (
+                    <p className="text-[11px] mt-2" style={{ color: "var(--text-secondary)" }}>
+                      {fila.fora_por_grupo} {fila.fora_por_grupo === 1 ? "cliente ficou" : "clientes ficaram"} de fora porque já
+                      {fila.fora_por_grupo === 1 ? " está" : " estão"} no grupo ou entrou e saiu.
+                    </p>
+                  )}
                 </motion.div>
 
                 {/* Estimativa */}

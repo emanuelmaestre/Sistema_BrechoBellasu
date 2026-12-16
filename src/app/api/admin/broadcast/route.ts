@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase"
 import { enviarTexto, enviarImagem, enviarVideo, enviarBotaoLink } from "@/lib/zapi"
 import { lerBotao } from "@/lib/campanha-botao"
+import { chaveTelefone, chavesSemConvite, codigoConvite } from "@/lib/grupo-whatsapp"
 import { buildBroadcastMessage } from "@/lib/broadcast-message-builder"
 import { withAdminAuth } from "@/lib/with-auth"
 import { getClientIp, rateLimit } from "@/lib/rateLimit"
@@ -9,12 +10,17 @@ import { parsePositiveInteger } from "@/lib/campanha-seguranca"
 
 export const dynamic = "force-dynamic"
 
+/** Primeiro link do texto, sem pontuação colada no fim. */
+function primeiroLink(texto: string): string | null {
+  return texto.match(/https?:\/\/[^\s<>"]+/)?.[0]?.replace(/[.,;:!?)\]*]+$/, "") ?? null
+}
+
 // Retorna somente clientes ativos que autorizaram campanhas.
 export const GET = withAdminAuth(async (req: NextRequest) => {
   const sb = createServerClient()
   const { data, error } = await sb
     .from("clientes")
-    .select("id, nome")
+    .select("id, nome, celular")
     .eq("aceita_novidades", "confirmado")
     .eq("ativo", true)
     .not("celular", "is", null)
@@ -22,6 +28,9 @@ export const GET = withAdminAuth(async (req: NextRequest) => {
 
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 })
   let clientes = data ?? []
+  // Link que a campanha vai mandar: o "link" da tela (prévia do disparo)
+  // ou, com campanha_id, o botão salvo / primeiro link do texto.
+  let linkCampanha = req.nextUrl.searchParams.get("link")
   const campanhaIdParam = req.nextUrl.searchParams.get("campanha_id")
   if (campanhaIdParam !== null) {
     const campanhaId = parsePositiveInteger(campanhaIdParam)
@@ -38,14 +47,30 @@ export const GET = withAdminAuth(async (req: NextRequest) => {
     }
     const idsProcessados = new Set((processados ?? []).map(item => item.cliente_id))
     clientes = clientes.filter(cliente => !idsProcessados.has(cliente.id))
+
+    const { data: camp } = await sb.from("campanhas").select("texto").eq("id", campanhaId).maybeSingle()
+    linkCampanha = (await lerBotao(campanhaId))?.url ?? primeiroLink(camp?.texto ?? "")
   }
 
-  const total = clientes.length
+  // Convite de grupo: quem já está no grupo, ou entrou e saiu, fica fora.
+  let foraPorGrupo = 0
+  if (codigoConvite(linkCampanha)) {
+    const semConvite = await chavesSemConvite(linkCampanha!)
+    const antes = clientes.length
+    clientes = clientes.filter(c => {
+      const k = chaveTelefone(c.celular)
+      return !k || !semConvite.has(k)
+    })
+    foraPorGrupo = antes - clientes.length
+  }
+  const lista = clientes.map(({ id, nome }) => ({ id, nome }))
+
+  const total = lista.length
   const duracaoMinMin = total <= 1 ? 0 : Math.ceil((total - 1) * 80 / 60)
   const duracaoMinMax = total <= 1 ? 0 : Math.ceil((total - 1) * 150 / 60)
 
   return NextResponse.json(
-    { clientes, total, duracaoMinMin, duracaoMinMax },
+    { clientes: lista, total, duracaoMinMin, duracaoMinMax, fora_por_grupo: foraPorGrupo },
     { headers: { "Cache-Control": "no-store" } }
   )
 })
@@ -144,7 +169,7 @@ export const POST = withAdminAuth(async (req: NextRequest, _ctx, auth) => {
     // o primeiro link do texto vira botão (o link continua no texto).
     // Mensagem com imagem/vídeo não aceita botão de link no Omni.
     const botao = await lerBotao(campanhaId)
-    const link = botao?.url ?? mensagem.match(/https?:\/\/[^\s<>"]+/)?.[0]?.replace(/[.,;:!?)\]*]+$/, "")
+    const link = botao?.url ?? primeiroLink(mensagem)
     if (link) {
       const rotulo = botao?.texto ?? (/chat\.whatsapp\.com\//i.test(link) ? "👉 Entrar no grupo" : "🔗 Abrir link")
       resultado = await enviarBotaoLink(cliente.celular, mensagem, link, rotulo, "broadcast")
