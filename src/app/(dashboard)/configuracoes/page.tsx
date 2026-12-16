@@ -12,7 +12,7 @@ import {
   Play, CheckCircle2, XCircle, Clock, Send,
   Zap, ChevronDown, Cake, Bell, Package, Tag,
   Megaphone, ImageIcon, Video, Smile, Trash2, History,
-  PenLine, Users2, Timer, Sparkles, Undo2, ExternalLink,
+  PenLine, Users2, Timer, Sparkles, Undo2, ExternalLink, Plus,
 } from "lucide-react"
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/services/api"
 import { cn } from "@/lib/utils"
@@ -1066,7 +1066,7 @@ export default function ConfiguracoesPage() {
 
 const EMOJI_PICKER = emojiPickerData.categories
 
-interface LinkSalvo { url: string; rotulo: string; texto_botao: string }
+interface LinkSalvo { url: string; rotulo: string; texto_botao: string; salvo?: boolean }
 
 interface Campanha {
   id: number
@@ -1210,6 +1210,37 @@ function CampanhaWhatsApp() {
   const [botaoTexto, setBotaoTexto] = useState("")
   const [linksSalvos, setLinksSalvos] = useState<LinkSalvo[]>([])
   const [menuLinks, setMenuLinks] = useState(false)
+  // "+" para adicionar link à lista
+  const [novoLinkAberto, setNovoLinkAberto] = useState(false)
+  const [novoLinkUrl, setNovoLinkUrl] = useState("")
+  const [novoLinkNome, setNovoLinkNome] = useState("")
+  const [novoLinkTexto, setNovoLinkTexto] = useState("")
+  const [novoLinkErro, setNovoLinkErro] = useState<string | null>(null)
+  const [salvandoLink, setSalvandoLink] = useState(false)
+
+  function abrirNovoLink() {
+    setNovoLinkUrl(botaoUrl.trim()); setNovoLinkNome(""); setNovoLinkTexto(botaoTexto.trim())
+    setNovoLinkErro(null); setMenuLinks(false); setNovoLinkAberto(true)
+  }
+
+  async function salvarNovoLink() {
+    setSalvandoLink(true); setNovoLinkErro(null)
+    try {
+      const r = await apiPost<{ link: LinkSalvo }>("/admin/campanhas/links", {
+        url: novoLinkUrl, rotulo: novoLinkNome, texto_botao: novoLinkTexto,
+      })
+      setBotaoUrl(r.link.url); setBotaoTexto(r.link.texto_botao)
+      setNovoLinkAberto(false)
+      await carregarHistorico()
+    } catch (e) {
+      setNovoLinkErro((e as { response?: { data?: { erro?: string } } })?.response?.data?.erro ?? "Não foi possível salvar o link.")
+    } finally { setSalvandoLink(false) }
+  }
+
+  async function removerLinkSalvo(url: string) {
+    if (!confirm("Tirar este link da lista? As campanhas já salvas não mudam.")) return
+    try { await apiDelete(`/admin/campanhas/links?url=${encodeURIComponent(url)}`); await carregarHistorico() } catch { /* silencioso */ }
+  }
   const botaoPreenchido = !!(botaoUrl.trim() || botaoTexto.trim())
   const botaoErro = !botaoPreenchido ? null
     : midiaTipo ? "O botão não funciona junto com imagem ou vídeo. Remova a mídia para usar o botão."
@@ -1242,7 +1273,7 @@ function CampanhaWhatsApp() {
   function limparComposer() {
     setTexto(""); setMidiaTipo(null); setMidiaUrl(null); setMidiaNome(null)
     setMidiaLocalUrl(null); setEditandoId(null); setErro(null)
-    setBotaoUrl(""); setBotaoTexto(""); setMenuLinks(false)
+    setBotaoUrl(""); setBotaoTexto(""); setMenuLinks(false); setNovoLinkAberto(false)
   }
 
   // Carrega histórico ao entrar na aba (e os links do seletor do botão)
@@ -1661,7 +1692,7 @@ function CampanhaWhatsApp() {
                           onChange={(e) => setBotaoUrl(e.target.value)}
                           placeholder="Cole o link ou toque na setinha para escolher"
                           disabled={!!midiaTipo}
-                          className="w-full px-3 py-2.5 pr-16 rounded-xl text-sm outline-none disabled:opacity-40"
+                          className="w-full px-3 py-2.5 pr-24 rounded-xl text-sm outline-none disabled:opacity-40"
                           style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
                         />
                         <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
@@ -1672,6 +1703,11 @@ function CampanhaWhatsApp() {
                               <X size={13} />
                             </button>
                           )}
+                          <button type="button" aria-label="Adicionar link à lista" title="Adicionar link à lista"
+                            onClick={abrirNovoLink} disabled={!!midiaTipo}
+                            className="p-1.5 rounded-lg disabled:opacity-40" style={{ color: "var(--accent)" }}>
+                            <Plus size={15} />
+                          </button>
                           <button type="button" aria-label="Escolher link salvo"
                             onClick={() => setMenuLinks(v => !v)} disabled={!!midiaTipo}
                             className="p-1.5 rounded-lg disabled:opacity-40" style={{ color: "var(--text-muted)" }}>
@@ -1684,21 +1720,61 @@ function CampanhaWhatsApp() {
                             {linksSalvos.length === 0 ? (
                               <p className="px-3 py-2.5 text-xs" style={{ color: "var(--text-muted)" }}>Nenhum link salvo ainda. Cole um link no campo.</p>
                             ) : linksSalvos.map(l => (
-                              <button key={l.url} type="button"
-                                onClick={() => {
-                                  setBotaoUrl(l.url)
-                                  if (!botaoTexto.trim()) setBotaoTexto(l.texto_botao)
-                                  setMenuLinks(false)
-                                }}
-                                className="w-full text-left px-3 py-2.5 text-sm hover:opacity-80"
-                                style={{ color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}>
-                                <span className="block font-semibold truncate">{l.rotulo}</span>
-                                <span className="block text-[10px] truncate" style={{ color: "var(--text-muted)" }}>{l.url}</span>
-                              </button>
+                              <div key={l.url} className="flex items-center" style={{ borderBottom: "1px solid var(--border)" }}>
+                                <button type="button"
+                                  onClick={() => {
+                                    setBotaoUrl(l.url)
+                                    if (!botaoTexto.trim()) setBotaoTexto(l.texto_botao)
+                                    setMenuLinks(false)
+                                  }}
+                                  className="flex-1 min-w-0 text-left px-3 py-2.5 text-sm hover:opacity-80"
+                                  style={{ color: "var(--text-primary)" }}>
+                                  <span className="block font-semibold truncate">{l.rotulo}</span>
+                                  <span className="block text-[10px] truncate" style={{ color: "var(--text-muted)" }}>{l.url}</span>
+                                </button>
+                                {l.salvo && (
+                                  <button type="button" aria-label="Tirar da lista" onClick={() => removerLinkSalvo(l.url)}
+                                    className="p-2 mr-1 rounded-lg" style={{ color: "var(--text-muted)" }}>
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
+                              </div>
                             ))}
+                            <button type="button" onClick={abrirNovoLink}
+                              className="w-full flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold"
+                              style={{ color: "var(--accent)" }}>
+                              <Plus size={13} /> Adicionar novo link
+                            </button>
                           </div>
                         )}
                       </div>
+                      {novoLinkAberto && (
+                        <div className="p-3 rounded-xl space-y-2" style={{ background: "var(--bg-surface)", border: "1px solid var(--accent)" }}>
+                          <p className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>Adicionar link à lista</p>
+                          <input type="url" value={novoLinkUrl} onChange={(e) => setNovoLinkUrl(e.target.value)} autoFocus
+                            placeholder="Link (https://...)"
+                            className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                            style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                          <input type="text" value={novoLinkNome} onChange={(e) => setNovoLinkNome(e.target.value)} maxLength={60}
+                            placeholder="Nome para achar na lista (ex.: Grupo VIP)"
+                            className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                            style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                          <input type="text" value={novoLinkTexto} onChange={(e) => setNovoLinkTexto(e.target.value)}
+                            placeholder="Texto do botão (ex.: 👉 Entrar no grupo)"
+                            className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                            style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                          {novoLinkErro && <p className="text-[10px]" style={{ color: "#f87171" }}>{novoLinkErro}</p>}
+                          <div className="flex gap-2 justify-end">
+                            <button type="button" onClick={() => setNovoLinkAberto(false)}
+                              className="px-3 py-1.5 rounded-lg text-xs" style={{ color: "var(--text-muted)" }}>Cancelar</button>
+                            <button type="button" onClick={salvarNovoLink} disabled={salvandoLink || !novoLinkUrl.trim()}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40"
+                              style={{ background: "var(--accent)", color: "#fff" }}>
+                              {salvandoLink ? "Salvando..." : "Salvar link"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <div className="relative">
                         <input
                           type="text"

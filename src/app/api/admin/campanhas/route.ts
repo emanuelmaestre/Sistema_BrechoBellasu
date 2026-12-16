@@ -8,6 +8,7 @@ import {
 } from "@/lib/campanha-seguranca"
 import { lerBotoes, normalizarBotao, salvarBotao } from "@/lib/campanha-botao"
 import { codigoConvite } from "@/lib/grupo-whatsapp"
+import { lerLinksSalvos } from "@/lib/campanha-links"
 
 export const dynamic = "force-dynamic"
 
@@ -28,8 +29,15 @@ export const GET = withAdminAuth(async () => {
 
   // Links para o seletor do botão: grupos já lidos pelo sistema e links
   // usados em botões de campanhas anteriores.
-  const links_salvos: Array<{ url: string; rotulo: string; texto_botao: string }> = []
+  const links_salvos: Array<{ url: string; rotulo: string; texto_botao: string; salvo?: boolean }> = []
   const vistos = new Set<string>()
+  // Primeiro os que você adicionou pelo "+"
+  for (const l of await lerLinksSalvos()) {
+    const chave = codigoConvite(l.url) ?? l.url
+    if (vistos.has(chave)) continue
+    vistos.add(chave)
+    links_salvos.push({ ...l, salvo: true })
+  }
   const { data: grupos } = await sb.from("configuracoes").select("chave, valor").like("chave", "grupo_whatsapp:%")
   for (const g of grupos ?? []) {
     const codigo = String(g.chave).split(":")[1]
