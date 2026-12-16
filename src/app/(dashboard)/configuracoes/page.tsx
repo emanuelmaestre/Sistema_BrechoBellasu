@@ -1066,6 +1066,8 @@ export default function ConfiguracoesPage() {
 
 const EMOJI_PICKER = emojiPickerData.categories
 
+interface LinkSalvo { url: string; rotulo: string; texto_botao: string }
+
 interface Campanha {
   id: number
   texto: string
@@ -1206,6 +1208,10 @@ function CampanhaWhatsApp() {
   // Botão de link opcional (só em campanha sem imagem/vídeo)
   const [botaoUrl, setBotaoUrl] = useState("")
   const [botaoTexto, setBotaoTexto] = useState("")
+  const [linksSalvos, setLinksSalvos] = useState<LinkSalvo[]>([])
+  const [digitandoLink, setDigitandoLink] = useState(false)
+  const linkNaLista = linksSalvos.some(l => l.url === botaoUrl.trim())
+  const modoDigitar = digitandoLink || (!!botaoUrl.trim() && !linkNaLista)
   const botaoPreenchido = !!(botaoUrl.trim() || botaoTexto.trim())
   const botaoErro = !botaoPreenchido ? null
     : midiaTipo ? "O botão não funciona junto com imagem ou vídeo. Remova a mídia para usar o botão."
@@ -1238,19 +1244,20 @@ function CampanhaWhatsApp() {
   function limparComposer() {
     setTexto(""); setMidiaTipo(null); setMidiaUrl(null); setMidiaNome(null)
     setMidiaLocalUrl(null); setEditandoId(null); setErro(null)
-    setBotaoUrl(""); setBotaoTexto("")
+    setBotaoUrl(""); setBotaoTexto(""); setDigitandoLink(false)
   }
 
-  // Carrega histórico ao entrar na aba
+  // Carrega histórico ao entrar na aba (e os links do seletor do botão)
   useEffect(() => {
-    if (aba === "historico") carregarHistorico()
+    if (aba === "historico" || aba === "escrever") carregarHistorico()
   }, [aba])
 
   async function carregarHistorico() {
     setCarregandoHist(true)
     try {
-      const r = await apiGet<{ campanhas: Campanha[] }>("/admin/campanhas")
+      const r = await apiGet<{ campanhas: Campanha[]; links_salvos?: LinkSalvo[] }>("/admin/campanhas")
       setCampanhas(r.campanhas ?? [])
+      setLinksSalvos(r.links_salvos ?? [])
     } catch { /* silencioso */ }
     finally { setCarregandoHist(false) }
   }
@@ -1648,15 +1655,44 @@ function CampanhaWhatsApp() {
                       Botão com link (opcional — só em campanha sem imagem ou vídeo)
                     </label>
                     <div className="space-y-2">
-                      <input
-                        type="url"
-                        value={botaoUrl}
-                        onChange={(e) => setBotaoUrl(e.target.value)}
-                        placeholder="Link do botão (ex.: link do grupo do WhatsApp)"
-                        disabled={!!midiaTipo}
-                        className="w-full px-3 py-2.5 rounded-xl text-sm outline-none disabled:opacity-40"
-                        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
-                      />
+                      {/* Seletor: links já cadastrados ou digitar outro */}
+                      <div className="relative">
+                        <select
+                          value={modoDigitar ? "__outro__" : botaoUrl.trim()}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            if (v === "__outro__") { setDigitandoLink(true); setBotaoUrl(""); return }
+                            setDigitandoLink(false)
+                            setBotaoUrl(v)
+                            const salvo = linksSalvos.find(l => l.url === v)
+                            if (salvo && !botaoTexto.trim()) setBotaoTexto(salvo.texto_botao)
+                            if (!v) setBotaoTexto("")
+                          }}
+                          disabled={!!midiaTipo}
+                          className="w-full appearance-none px-3 py-2.5 pr-9 rounded-xl text-sm outline-none disabled:opacity-40 cursor-pointer"
+                          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+                        >
+                          <option value="" style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>Sem botão</option>
+                          {linksSalvos.map(l => (
+                            <option key={l.url} value={l.url} style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>{l.rotulo}</option>
+                          ))}
+                          <option value="__outro__" style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>Digitar outro link…</option>
+                        </select>
+                        <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                          style={{ color: "var(--text-muted)" }} />
+                      </div>
+                      {modoDigitar && (
+                        <input
+                          type="url"
+                          value={botaoUrl}
+                          onChange={(e) => setBotaoUrl(e.target.value)}
+                          placeholder="Cole o link (ex.: https://chat.whatsapp.com/...)"
+                          disabled={!!midiaTipo}
+                          autoFocus
+                          className="w-full px-3 py-2.5 rounded-xl text-sm outline-none disabled:opacity-40"
+                          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+                        />
+                      )}
                       <div className="relative">
                         <input
                           type="text"

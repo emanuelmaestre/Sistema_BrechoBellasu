@@ -7,6 +7,7 @@ import {
   parsePositiveInteger,
 } from "@/lib/campanha-seguranca"
 import { lerBotoes, normalizarBotao, salvarBotao } from "@/lib/campanha-botao"
+import { codigoConvite } from "@/lib/grupo-whatsapp"
 
 export const dynamic = "force-dynamic"
 
@@ -24,8 +25,30 @@ export const GET = withAdminAuth(async () => {
     botao_url: botoes[c.id]?.url ?? null,
     botao_texto: botoes[c.id]?.texto ?? null,
   }))
+
+  // Links para o seletor do botão: grupos já lidos pelo sistema e links
+  // usados em botões de campanhas anteriores.
+  const links_salvos: Array<{ url: string; rotulo: string; texto_botao: string }> = []
+  const vistos = new Set<string>()
+  const { data: grupos } = await sb.from("configuracoes").select("chave, valor").like("chave", "grupo_whatsapp:%")
+  for (const g of grupos ?? []) {
+    const codigo = String(g.chave).split(":")[1]
+    const url = `https://chat.whatsapp.com/${codigo}`
+    if (!codigo || vistos.has(codigo)) continue
+    vistos.add(codigo)
+    const nome = (g.valor as { nome?: string } | null)?.nome || "Grupo do WhatsApp"
+    links_salvos.push({ url, rotulo: `Grupo: ${nome}`, texto_botao: "👉 Entrar no grupo" })
+  }
+  for (const b of Object.values(botoes)) {
+    const codigo = codigoConvite(b.url)
+    const chave = codigo ?? b.url
+    if (vistos.has(chave)) continue
+    vistos.add(chave)
+    links_salvos.push({ url: b.url, rotulo: codigo ? `Grupo: ${b.texto}` : b.url, texto_botao: b.texto })
+  }
+
   return NextResponse.json(
-    { campanhas },
+    { campanhas, links_salvos },
     { headers: { "Cache-Control": "no-store" } }
   )
 })
