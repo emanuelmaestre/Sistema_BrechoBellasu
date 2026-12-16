@@ -1689,8 +1689,12 @@ function CampanhaWhatsApp() {
                         <input
                           type="url"
                           value={botaoUrl}
-                          onChange={(e) => setBotaoUrl(e.target.value)}
-                          placeholder="Cole o link ou toque na setinha para escolher"
+                          onChange={(e) => { setBotaoUrl(e.target.value); setMenuLinks(true) }}
+                          onClick={() => setMenuLinks(true)}
+                          onFocus={() => setMenuLinks(true)}
+                          onBlur={() => setTimeout(() => setMenuLinks(false), 150)}
+                          onKeyDown={(e) => { if (e.key === "Escape") setMenuLinks(false) }}
+                          placeholder="Toque para escolher um link salvo ou cole um novo"
                           disabled={!!midiaTipo}
                           className="w-full px-3 py-2.5 pr-24 rounded-xl text-sm outline-none disabled:opacity-40"
                           style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
@@ -1721,7 +1725,7 @@ function CampanhaWhatsApp() {
                               <p className="px-3 py-2.5 text-xs" style={{ color: "var(--text-muted)" }}>Nenhum link salvo ainda. Cole um link no campo.</p>
                             ) : linksSalvos.map(l => (
                               <div key={l.url} className="flex items-center" style={{ borderBottom: "1px solid var(--border)" }}>
-                                <button type="button"
+                                <button type="button" onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => {
                                     setBotaoUrl(l.url)
                                     if (!botaoTexto.trim()) setBotaoTexto(l.texto_botao)
@@ -1733,14 +1737,14 @@ function CampanhaWhatsApp() {
                                   <span className="block text-[10px] truncate" style={{ color: "var(--text-muted)" }}>{l.url}</span>
                                 </button>
                                 {l.salvo && (
-                                  <button type="button" aria-label="Tirar da lista" onClick={() => removerLinkSalvo(l.url)}
+                                  <button type="button" aria-label="Tirar da lista" onMouseDown={(e) => e.preventDefault()} onClick={() => removerLinkSalvo(l.url)}
                                     className="p-2 mr-1 rounded-lg" style={{ color: "var(--text-muted)" }}>
                                     <Trash2 size={13} />
                                   </button>
                                 )}
                               </div>
                             ))}
-                            <button type="button" onClick={abrirNovoLink}
+                            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={abrirNovoLink}
                               className="w-full flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold"
                               style={{ color: "var(--accent)" }}>
                               <Plus size={13} /> Adicionar novo link
