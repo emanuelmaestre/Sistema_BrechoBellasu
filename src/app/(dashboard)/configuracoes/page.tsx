@@ -1209,9 +1209,7 @@ function CampanhaWhatsApp() {
   const [botaoUrl, setBotaoUrl] = useState("")
   const [botaoTexto, setBotaoTexto] = useState("")
   const [linksSalvos, setLinksSalvos] = useState<LinkSalvo[]>([])
-  const [digitandoLink, setDigitandoLink] = useState(false)
-  const linkNaLista = linksSalvos.some(l => l.url === botaoUrl.trim())
-  const modoDigitar = digitandoLink || (!!botaoUrl.trim() && !linkNaLista)
+  const [menuLinks, setMenuLinks] = useState(false)
   const botaoPreenchido = !!(botaoUrl.trim() || botaoTexto.trim())
   const botaoErro = !botaoPreenchido ? null
     : midiaTipo ? "O botão não funciona junto com imagem ou vídeo. Remova a mídia para usar o botão."
@@ -1244,7 +1242,7 @@ function CampanhaWhatsApp() {
   function limparComposer() {
     setTexto(""); setMidiaTipo(null); setMidiaUrl(null); setMidiaNome(null)
     setMidiaLocalUrl(null); setEditandoId(null); setErro(null)
-    setBotaoUrl(""); setBotaoTexto(""); setDigitandoLink(false)
+    setBotaoUrl(""); setBotaoTexto(""); setMenuLinks(false)
   }
 
   // Carrega histórico ao entrar na aba (e os links do seletor do botão)
@@ -1655,44 +1653,52 @@ function CampanhaWhatsApp() {
                       Botão com link (opcional — só em campanha sem imagem ou vídeo)
                     </label>
                     <div className="space-y-2">
-                      {/* Seletor: links já cadastrados ou digitar outro */}
+                      {/* Link: colar/digitar ou escolher um salvo pela setinha */}
                       <div className="relative">
-                        <select
-                          value={modoDigitar ? "__outro__" : botaoUrl.trim()}
-                          onChange={(e) => {
-                            const v = e.target.value
-                            if (v === "__outro__") { setDigitandoLink(true); setBotaoUrl(""); return }
-                            setDigitandoLink(false)
-                            setBotaoUrl(v)
-                            const salvo = linksSalvos.find(l => l.url === v)
-                            if (salvo && !botaoTexto.trim()) setBotaoTexto(salvo.texto_botao)
-                            if (!v) setBotaoTexto("")
-                          }}
-                          disabled={!!midiaTipo}
-                          className="w-full appearance-none px-3 py-2.5 pr-9 rounded-xl text-sm outline-none disabled:opacity-40 cursor-pointer"
-                          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
-                        >
-                          <option value="" style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>Sem botão</option>
-                          {linksSalvos.map(l => (
-                            <option key={l.url} value={l.url} style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>{l.rotulo}</option>
-                          ))}
-                          <option value="__outro__" style={{ background: "var(--bg-card)", color: "var(--text-primary)" }}>Digitar outro link…</option>
-                        </select>
-                        <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                          style={{ color: "var(--text-muted)" }} />
-                      </div>
-                      {modoDigitar && (
                         <input
                           type="url"
                           value={botaoUrl}
                           onChange={(e) => setBotaoUrl(e.target.value)}
-                          placeholder="Cole o link (ex.: https://chat.whatsapp.com/...)"
+                          placeholder="Cole o link ou toque na setinha para escolher"
                           disabled={!!midiaTipo}
-                          autoFocus
-                          className="w-full px-3 py-2.5 rounded-xl text-sm outline-none disabled:opacity-40"
+                          className="w-full px-3 py-2.5 pr-16 rounded-xl text-sm outline-none disabled:opacity-40"
                           style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
                         />
-                      )}
+                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                          {botaoUrl && !midiaTipo && (
+                            <button type="button" aria-label="Limpar link"
+                              onClick={() => { setBotaoUrl(""); setBotaoTexto("") }}
+                              className="p-1.5 rounded-lg" style={{ color: "var(--text-muted)" }}>
+                              <X size={13} />
+                            </button>
+                          )}
+                          <button type="button" aria-label="Escolher link salvo"
+                            onClick={() => setMenuLinks(v => !v)} disabled={!!midiaTipo}
+                            className="p-1.5 rounded-lg disabled:opacity-40" style={{ color: "var(--text-muted)" }}>
+                            <ChevronDown size={15} style={{ transform: menuLinks ? "rotate(180deg)" : undefined, transition: "transform .15s" }} />
+                          </button>
+                        </div>
+                        {menuLinks && !midiaTipo && (
+                          <div className="absolute z-20 left-0 right-0 mt-1 rounded-xl overflow-hidden shadow-lg"
+                            style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}>
+                            {linksSalvos.length === 0 ? (
+                              <p className="px-3 py-2.5 text-xs" style={{ color: "var(--text-muted)" }}>Nenhum link salvo ainda. Cole um link no campo.</p>
+                            ) : linksSalvos.map(l => (
+                              <button key={l.url} type="button"
+                                onClick={() => {
+                                  setBotaoUrl(l.url)
+                                  if (!botaoTexto.trim()) setBotaoTexto(l.texto_botao)
+                                  setMenuLinks(false)
+                                }}
+                                className="w-full text-left px-3 py-2.5 text-sm hover:opacity-80"
+                                style={{ color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}>
+                                <span className="block font-semibold truncate">{l.rotulo}</span>
+                                <span className="block text-[10px] truncate" style={{ color: "var(--text-muted)" }}>{l.url}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       <div className="relative">
                         <input
                           type="text"
