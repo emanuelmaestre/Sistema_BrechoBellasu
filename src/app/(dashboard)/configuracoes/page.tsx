@@ -12,7 +12,7 @@ import {
   Play, CheckCircle2, XCircle, Clock, Send,
   Zap, ChevronDown, Cake, Bell, Package, Tag,
   Megaphone, ImageIcon, Video, Smile, Trash2, History,
-  PenLine, Users2, Timer, Sparkles, Undo2,
+  PenLine, Users2, Timer, Sparkles, Undo2, ExternalLink,
 } from "lucide-react"
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/services/api"
 import { cn } from "@/lib/utils"
@@ -1072,6 +1072,8 @@ interface Campanha {
   midia_tipo: "imagem" | "video" | null
   midia_url: string | null
   midia_nome: string | null
+  botao_url?: string | null
+  botao_texto?: string | null
   status: "rascunho" | "enviada" | "enviando"
   total_clientes: number
   enviadas: number
@@ -1107,8 +1109,8 @@ function BalaoErro({ msg, onClose }: { msg: string; onClose: () => void }) {
   )
 }
 
-function PreviewWhatsApp({ texto, midiaTipo, midiaUrl, nomeExemplo = "Maria" }: {
-  texto: string; midiaTipo: "imagem" | "video" | null; midiaUrl: string | null; nomeExemplo?: string
+function PreviewWhatsApp({ texto, midiaTipo, midiaUrl, nomeExemplo = "Maria", botaoTexto }: {
+  texto: string; midiaTipo: "imagem" | "video" | null; midiaUrl: string | null; nomeExemplo?: string; botaoTexto?: string
 }) {
   const saudacoes = [
     `Oi, ${nomeExemplo}! 😍 Passando aqui com uma novidade especial pra você!`,
@@ -1158,6 +1160,13 @@ function PreviewWhatsApp({ texto, midiaTipo, midiaUrl, nomeExemplo = "Maria" }: 
                   </div>
                 </div>
               )}
+              {/* Botão de link */}
+              {botaoTexto && !midiaUrl && (
+                <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-semibold"
+                  style={{ borderTop: "1px solid rgba(255,255,255,0.12)", color: "#53bdeb" }}>
+                  <ExternalLink size={11} /> {botaoTexto}
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -1194,6 +1203,19 @@ function CampanhaWhatsApp() {
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [editandoId, setEditandoId] = useState<number | null>(null)
+  // Botão de link opcional (só em campanha sem imagem/vídeo)
+  const [botaoUrl, setBotaoUrl] = useState("")
+  const [botaoTexto, setBotaoTexto] = useState("")
+  const botaoPreenchido = !!(botaoUrl.trim() || botaoTexto.trim())
+  const botaoErro = !botaoPreenchido ? null
+    : midiaTipo ? "O botão não funciona junto com imagem ou vídeo. Remova a mídia para usar o botão."
+    : !/^https?:\/\/\S+$/i.test(botaoUrl.trim()) ? "Cole um link completo, começando com https://"
+    : !botaoTexto.trim() ? "Escreva o texto do botão."
+    : [...botaoTexto.trim()].length > 20 ? "O texto do botão pode ter no máximo 20 caracteres."
+    : null
+  const dadosBotao = () => botaoPreenchido && !midiaTipo
+    ? { botao_url: botaoUrl.trim(), botao_texto: botaoTexto.trim() }
+    : { botao_url: null, botao_texto: null }
 
   // IA — melhorar texto
   const [melhorando, setMelhorando] = useState(false)
@@ -1216,6 +1238,7 @@ function CampanhaWhatsApp() {
   function limparComposer() {
     setTexto(""); setMidiaTipo(null); setMidiaUrl(null); setMidiaNome(null)
     setMidiaLocalUrl(null); setEditandoId(null); setErro(null)
+    setBotaoUrl(""); setBotaoTexto("")
   }
 
   // Carrega histórico ao entrar na aba
@@ -1307,9 +1330,10 @@ function CampanhaWhatsApp() {
 
   async function salvarRascunho() {
     if (!texto.trim()) { setErro("Escreva uma mensagem antes de salvar."); return }
+    if (botaoErro) { setErro(botaoErro); return }
     setSalvando(true); setErro(null)
     try {
-      await apiPost("/admin/campanhas", { id: editandoId ?? undefined, texto, midia_tipo: midiaTipo, midia_url: midiaUrl, midia_nome: midiaNome })
+      await apiPost("/admin/campanhas", { id: editandoId ?? undefined, texto, midia_tipo: midiaTipo, midia_url: midiaUrl, midia_nome: midiaNome, ...dadosBotao() })
       limparComposer()
       setAba("historico")
       await carregarHistorico()
@@ -1319,6 +1343,7 @@ function CampanhaWhatsApp() {
 
   async function abrirModalDisparo() {
     if (!texto.trim()) { setErro("Escreva uma mensagem antes de disparar."); return }
+    if (botaoErro) { setErro(botaoErro); return }
     if (uploading) { setErro("Aguarde o upload da mídia terminar."); return }
     setCarregandoFila(true); setErro(null)
     try {
@@ -1335,6 +1360,7 @@ function CampanhaWhatsApp() {
       const r = await apiPost<{ campanha: Campanha }>("/admin/campanhas", {
         id: editandoId ?? undefined,
         texto, midia_tipo: midiaTipo, midia_url: midiaUrl, midia_nome: midiaNome,
+        ...dadosBotao(),
       })
       const campanhaId = r.campanha.id
       const titulo = texto.slice(0, 40) + (texto.length > 40 ? "…" : "")
@@ -1354,6 +1380,8 @@ function CampanhaWhatsApp() {
     setMidiaUrl(c.midia_url)
     setMidiaNome(c.midia_nome)
     setMidiaLocalUrl(c.midia_url)
+    setBotaoUrl(c.botao_url ?? "")
+    setBotaoTexto(c.botao_texto ?? "")
     setEditandoId(c.id)
     setAba("escrever")
   }
@@ -1609,6 +1637,42 @@ function CampanhaWhatsApp() {
                     )}
                   </div>
 
+                  {/* Botão de link (opcional) */}
+                  <div>
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-muted)" }}>
+                      Botão com link (opcional — só em campanha sem imagem ou vídeo)
+                    </label>
+                    <div className="space-y-2">
+                      <input
+                        type="url"
+                        value={botaoUrl}
+                        onChange={(e) => setBotaoUrl(e.target.value)}
+                        placeholder="Link do botão (ex.: link do grupo do WhatsApp)"
+                        disabled={!!midiaTipo}
+                        className="w-full px-3 py-2.5 rounded-xl text-sm outline-none disabled:opacity-40"
+                        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+                      />
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={botaoTexto}
+                          onChange={(e) => setBotaoTexto(e.target.value)}
+                          placeholder="Texto do botão (ex.: 👉 Entrar no grupo)"
+                          disabled={!!midiaTipo}
+                          className="w-full px-3 py-2.5 pr-14 rounded-xl text-sm outline-none disabled:opacity-40"
+                          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] tabular-nums"
+                          style={{ color: [...botaoTexto.trim()].length > 20 ? "#f87171" : "var(--text-muted)" }}>
+                          {[...botaoTexto.trim()].length}/20
+                        </span>
+                      </div>
+                      {botaoErro && (
+                        <p className="text-[10px]" style={{ color: "#f87171" }}>{botaoErro}</p>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Botões */}
                   <div className="flex gap-2 pt-1">
                     <button onClick={salvarRascunho} disabled={salvando || !texto.trim()}
@@ -1636,7 +1700,7 @@ function CampanhaWhatsApp() {
                   <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
                     Preview — como a cliente vai receber
                   </p>
-                  <PreviewWhatsApp texto={texto} midiaTipo={midiaTipo} midiaUrl={midiaLocalUrl ?? midiaUrl} />
+                  <PreviewWhatsApp texto={texto} midiaTipo={midiaTipo} midiaUrl={midiaLocalUrl ?? midiaUrl} botaoTexto={botaoTexto.trim() || undefined} />
                   <p className="text-[9px] text-center" style={{ color: "var(--text-muted)" }}>
                     A saudação varia por cliente (anti-bloqueio automático)
                   </p>

@@ -6,6 +6,7 @@ import {
   normalizeCampaignText,
   parsePositiveInteger,
 } from "@/lib/campanha-seguranca"
+import { lerBotoes, normalizarBotao, salvarBotao } from "@/lib/campanha-botao"
 
 export const dynamic = "force-dynamic"
 
@@ -17,8 +18,14 @@ export const GET = withAdminAuth(async () => {
     .order("criado_em", { ascending: false })
 
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 })
+  const botoes = await lerBotoes()
+  const campanhas = (data ?? []).map(c => ({
+    ...c,
+    botao_url: botoes[c.id]?.url ?? null,
+    botao_texto: botoes[c.id]?.texto ?? null,
+  }))
   return NextResponse.json(
-    { campanhas: data ?? [] },
+    { campanhas },
     { headers: { "Cache-Control": "no-store" } }
   )
 })
@@ -37,6 +44,19 @@ export const POST = withAdminAuth(async (req: NextRequest) => {
   }
   if (!media) {
     return NextResponse.json({ erro: "Dados de midia invalidos." }, { status: 400 })
+  }
+  const botao = normalizarBotao(body.botao_url, body.botao_texto)
+  if (botao === "invalido") {
+    return NextResponse.json(
+      { erro: "Botao invalido: informe um link https e um texto de ate 20 caracteres." },
+      { status: 400 }
+    )
+  }
+  if (botao && media.midia_tipo) {
+    return NextResponse.json(
+      { erro: "O botao so funciona em campanha sem imagem ou video." },
+      { status: 400 }
+    )
   }
 
   const sb = createServerClient()
@@ -85,7 +105,8 @@ export const POST = withAdminAuth(async (req: NextRequest) => {
   }
 
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 })
-  return NextResponse.json({ campanha: data })
+  await salvarBotao(data.id, botao)
+  return NextResponse.json({ campanha: { ...data, botao_url: botao?.url ?? null, botao_texto: botao?.texto ?? null } })
 })
 
 export const PATCH = withAdminAuth(async (req: NextRequest) => {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase"
 import { enviarTexto, enviarImagem, enviarVideo, enviarBotaoLink } from "@/lib/zapi"
+import { lerBotao } from "@/lib/campanha-botao"
 import { buildBroadcastMessage } from "@/lib/broadcast-message-builder"
 import { withAdminAuth } from "@/lib/with-auth"
 import { getClientIp, rateLimit } from "@/lib/rateLimit"
@@ -139,12 +140,13 @@ export const POST = withAdminAuth(async (req: NextRequest, _ctx, auth) => {
   } else if (camp.midia_tipo === "video" && camp.midia_url) {
     resultado = await enviarVideo(cliente.celular, camp.midia_url, mensagem, "broadcast")
   } else {
-    // Campanha só de texto com link: o primeiro link vira botão (o link
-    // continua no texto, caso algum aparelho não mostre o botão).
+    // Campanha só de texto: usa o botão configurado na campanha. Sem ele,
+    // o primeiro link do texto vira botão (o link continua no texto).
     // Mensagem com imagem/vídeo não aceita botão de link no Omni.
-    const link = mensagem.match(/https?:\/\/[^\s<>"]+/)?.[0]?.replace(/[.,;:!?)\]*]+$/, "")
+    const botao = await lerBotao(campanhaId)
+    const link = botao?.url ?? mensagem.match(/https?:\/\/[^\s<>"]+/)?.[0]?.replace(/[.,;:!?)\]*]+$/, "")
     if (link) {
-      const rotulo = /chat\.whatsapp\.com\//i.test(link) ? "👉 Entrar no grupo" : "🔗 Abrir link"
+      const rotulo = botao?.texto ?? (/chat\.whatsapp\.com\//i.test(link) ? "👉 Entrar no grupo" : "🔗 Abrir link")
       resultado = await enviarBotaoLink(cliente.celular, mensagem, link, rotulo, "broadcast")
     } else {
       resultado = await enviarTexto(cliente.celular, mensagem, "broadcast")
