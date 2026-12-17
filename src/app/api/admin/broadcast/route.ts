@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase"
 import { enviarTexto, enviarImagem, enviarVideo, enviarBotaoLink } from "@/lib/zapi"
 import { lerBotao } from "@/lib/campanha-botao"
+import { montarComSaudacao } from "@/lib/campanha-saudacoes"
 import { chaveTelefone, chavesSemConvite, codigoConvite } from "@/lib/grupo-whatsapp"
 import { buildBroadcastMessage } from "@/lib/broadcast-message-builder"
 import { withAdminAuth } from "@/lib/with-auth"
@@ -158,7 +159,9 @@ export const POST = withAdminAuth(async (req: NextRequest, _ctx, auth) => {
     )
   }
 
-  const mensagem = buildBroadcastMessage(cliente.nome, camp.texto)
+  // Campanha com ganchos próprios usa o rodízio dela; senão, a saudação padrão.
+  const mensagem = (await montarComSaudacao(campanhaId, cliente.nome, camp.texto))
+    ?? buildBroadcastMessage(cliente.nome, camp.texto)
   let resultado
   if (camp.midia_tipo === "imagem" && camp.midia_url) {
     resultado = await enviarImagem(cliente.celular, camp.midia_url, mensagem, "broadcast")
