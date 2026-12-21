@@ -1262,6 +1262,14 @@ function CampanhaWhatsApp() {
   const [fila, setFila] = useState<{ total: number; duracaoMinMin: number; duracaoMinMax: number; fora_por_grupo?: number } | null>(null)
   const [carregandoFila, setCarregandoFila] = useState(false)
 
+  // Publicar dentro de um grupo do WhatsApp (uma mensagem só, no grupo)
+  const [modalGrupo, setModalGrupo] = useState(false)
+  const [grupos, setGrupos] = useState<{ codigo: string; nome: string }[]>([])
+  const [grupoEscolhido, setGrupoEscolhido] = useState("")
+  const [linkGrupoNovo, setLinkGrupoNovo] = useState("")
+  const [enviandoGrupo, setEnviandoGrupo] = useState(false)
+  const [avisoGrupo, setAvisoGrupo] = useState<{ ok: boolean; texto: string } | null>(null)
+
   // Histórico
   const [campanhas, setCampanhas] = useState<Campanha[]>([])
   const [carregandoHist, setCarregandoHist] = useState(false)
@@ -1392,6 +1400,33 @@ function CampanhaWhatsApp() {
       setFila(r); setModalDisparo(true)
     } catch { setErro("Não foi possível carregar a lista de clientes.") }
     finally { setCarregandoFila(false) }
+  }
+
+  async function abrirModalGrupo() {
+    if (!texto.trim()) { setErro("Escreva uma mensagem antes de enviar."); return }
+    if (uploading) { setErro("Aguarde o upload da mídia terminar."); return }
+    setErro(null); setAvisoGrupo(null); setLinkGrupoNovo("")
+    try {
+      const r = await apiGet<{ grupos: { codigo: string; nome: string }[] }>("/admin/grupo-envio")
+      setGrupos(r.grupos)
+      setGrupoEscolhido(g => g && r.grupos.some(x => x.codigo === g) ? g : (r.grupos[0]?.codigo ?? ""))
+    } catch { setGrupos([]) }
+    setModalGrupo(true)
+  }
+
+  async function confirmarEnvioGrupo() {
+    const grupo = linkGrupoNovo.trim() || grupoEscolhido
+    if (!grupo) { setAvisoGrupo({ ok: false, texto: "Escolha um grupo ou cole o link de convite." }); return }
+    // No grupo não vai botão: se a campanha tem link no botão, ele entra no texto.
+    const link = !midiaTipo ? botaoUrl.trim() : ""
+    const mensagem = link && !texto.includes(link) ? `${texto.trim()}\n\n${link}` : texto.trim()
+    setEnviandoGrupo(true); setAvisoGrupo(null)
+    try {
+      await apiPost("/admin/grupo-envio", { grupo, texto: mensagem, midia_tipo: midiaTipo, midia_url: midiaUrl })
+      setAvisoGrupo({ ok: true, texto: "Mensagem publicada no grupo." })
+    } catch (e) {
+      setAvisoGrupo({ ok: false, texto: e instanceof Error && e.message ? e.message : "Não foi possível enviar no grupo." })
+    } finally { setEnviandoGrupo(false) }
   }
 
   async function confirmarDisparo() {
@@ -1815,6 +1850,12 @@ function CampanhaWhatsApp() {
                       Disparar campanha
                     </button>
                   </div>
+                  <button onClick={abrirModalGrupo} disabled={!texto.trim() || uploading || enviandoGrupo}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all disabled:opacity-40"
+                    style={{ background: "var(--bg-surface)", border: "1px solid rgba(37,211,102,0.4)", color: "#25d366" }}>
+                    <Users2 size={13} />
+                    Enviar no grupo
+                  </button>
                   {jobRodando && (
                     <p className="text-[10px] text-center" style={{ color: "var(--text-muted)" }}>
                       Aguarde o envio atual terminar antes de iniciar outro.
@@ -2013,6 +2054,76 @@ function CampanhaWhatsApp() {
                     style={{ background: "linear-gradient(135deg,#25d366,#128c7e)" }}>
                     {salvando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                     Disparar agora
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+        {modalGrupo && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+            style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }}
+            onClick={() => !enviandoGrupo && setModalGrupo(false)}>
+            <motion.div
+              initial={{ scale: 0.88, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 300, damping: 24 }}
+              className="w-full max-w-sm rounded-3xl overflow-hidden"
+              style={{ background: "var(--bg-card)", border: "1.5px solid rgba(37,211,102,0.3)" }}
+              onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between px-5 py-4"
+                style={{ background: "rgba(37,211,102,0.06)", borderBottom: "1px solid rgba(37,211,102,0.15)" }}>
+                <div className="flex items-center gap-2">
+                  <Users2 size={15} style={{ color: "#25d366" }} />
+                  <span className="font-black text-sm" style={{ color: "#25d366" }}>Enviar no grupo</span>
+                </div>
+                <button onClick={() => setModalGrupo(false)} disabled={enviandoGrupo} aria-label="Fechar">
+                  <X size={15} style={{ color: "var(--text-muted)" }} />
+                </button>
+              </div>
+              <div className="p-5 space-y-3">
+                <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  A mensagem vai uma vez só, dentro do grupo, para todo mundo que está nele.
+                </p>
+                {grupos.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Grupo</span>
+                    <select value={grupoEscolhido} onChange={e => setGrupoEscolhido(e.target.value)} disabled={!!linkGrupoNovo.trim()}
+                      className="w-full px-3 py-2.5 rounded-xl text-sm disabled:opacity-40"
+                      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                      {grupos.map(g => <option key={g.codigo} value={g.codigo}>{g.nome}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="block space-y-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                    {grupos.length > 0 ? "Ou cole o link de outro grupo" : "Link de convite do grupo"}
+                  </span>
+                  <input value={linkGrupoNovo} onChange={e => setLinkGrupoNovo(e.target.value)}
+                    placeholder="https://chat.whatsapp.com/..."
+                    className="w-full px-3 py-2.5 rounded-xl text-sm"
+                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                </label>
+                <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                  O número da loja precisa estar no grupo. Se só administradores podem mandar mensagem, ele precisa ser administrador.
+                  {!midiaTipo && botaoUrl.trim() ? " O link do botão vai no fim do texto, porque no grupo não vai botão." : ""}
+                </p>
+                {avisoGrupo && (
+                  <p className="text-xs font-bold" style={{ color: avisoGrupo.ok ? "#25d366" : "#f87171" }}>{avisoGrupo.texto}</p>
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button onClick={() => setModalGrupo(false)} disabled={enviandoGrupo}
+                    className="flex-1 py-3 rounded-xl text-sm font-semibold"
+                    style={{ background: "var(--bg-surface)", color: "var(--text-secondary)" }}>
+                    {avisoGrupo?.ok ? "Fechar" : "Cancelar"}
+                  </button>
+                  <button onClick={confirmarEnvioGrupo} disabled={enviandoGrupo || (!grupoEscolhido && !linkGrupoNovo.trim())}
+                    className="flex-1 py-3 rounded-xl text-sm font-black text-white flex items-center justify-center gap-2 disabled:opacity-50"
+                    style={{ background: "linear-gradient(135deg,#25d366,#128c7e)" }}>
+                    {enviandoGrupo ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                    Enviar agora
                   </button>
                 </div>
               </div>

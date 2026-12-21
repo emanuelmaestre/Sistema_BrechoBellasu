@@ -430,3 +430,45 @@ export async function testarConexao(timeoutMs = 8000): Promise<{ conectado: bool
     return { conectado: false, detalhe: e instanceof Error ? e.message : "Erro de conexão" }
   }
 }
+
+/**
+ * Publica uma mensagem dentro de um grupo do WhatsApp (texto, imagem ou vídeo).
+ * O grupoId vem do /group-invitation-metadata (ex.: "120363...-group") e vai
+ * direto no campo phone, sem passar pelo /phone-exists, que só vale para números.
+ * O número conectado precisa estar no grupo (e ser admin se só admins enviam).
+ */
+export async function enviarNoGrupo(
+  grupoId: string,
+  mensagem: string,
+  midia?: { tipo: "imagem" | "video"; url: string } | null,
+): Promise<ZAPIResult> {
+  const phone = grupoId.trim()
+  if (!phone) return { ok: false, erro: "Grupo sem identificador. Abra o link do grupo no sistema de novo." }
+  const rota = midia?.tipo === "imagem" ? "send-image" : midia?.tipo === "video" ? "send-video" : "send-text"
+  const corpo = midia?.tipo === "imagem" ? { phone, image: midia.url, caption: mensagem }
+    : midia?.tipo === "video" ? { phone, video: midia.url, caption: mensagem }
+    : { phone, message: mensagem }
+  try {
+    const res = await fetch(`${BASE()}/${rota}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(midia ? 45000 : 15000),
+    })
+    const text = await res.text().catch(() => "")
+    let json: Record<string, unknown> = {}
+    try { json = JSON.parse(text) } catch {
+      const erro = !res.ok ? `Z-API indisponível (HTTP ${res.status}).` : "Resposta inválida da Z-API."
+      await registrarLog(phone, "broadcast", mensagem, "erro", erro)
+      return { ok: false, erro }
+    }
+    const erroMsg = (json.error || json.message) as string | undefined
+    const ok = res.ok && !json.error && json.value !== false
+    await registrarLog(phone, "broadcast", mensagem, ok ? "enviado" : "erro", erroMsg ?? (ok ? undefined : `HTTP ${res.status}`), json.messageId as string)
+    return { ok, messageId: json.messageId as string, erro: ok ? undefined : (erroMsg ?? `HTTP ${res.status}`) }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    await registrarLog(phone, "broadcast", mensagem, "erro", msg)
+    return { ok: false, erro: msg }
+  }
+}

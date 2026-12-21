@@ -119,3 +119,24 @@ export async function chavesSemConvite(urlConvite: string, sincronizar = true): 
   const estado = sincronizar ? await sincronizarGrupo(urlConvite) : await lerEstado(codigo)
   return new Set(Object.keys(estado?.membros ?? {}))
 }
+
+export interface GrupoConhecido { codigo: string; nome: string; grupoId: string }
+
+/** Grupos que o sistema já leu (pelo convite), para escolher onde publicar. */
+export async function listarGrupos(): Promise<GrupoConhecido[]> {
+  const { data } = await createServerClient().from("configuracoes").select("chave, valor").like("chave", "grupo_whatsapp:%")
+  return (data ?? []).map(g => {
+    const v = (g.valor ?? {}) as Partial<EstadoGrupo>
+    return { codigo: String(g.chave).split(":")[1] ?? "", nome: v.nome || "Grupo do WhatsApp", grupoId: v.grupoId ?? "" }
+  }).filter(g => g.codigo)
+}
+
+/** grupoId de um convite; lê o grupo de novo se ainda não tiver. */
+export async function grupoIdDoConvite(urlOuCodigo: string): Promise<string | null> {
+  const codigo = codigoConvite(urlOuCodigo) ?? (/^[A-Za-z0-9]+$/.test(urlOuCodigo) ? urlOuCodigo : null)
+  if (!codigo) return null
+  const salvo = await lerEstado(codigo)
+  if (salvo?.grupoId) return salvo.grupoId
+  const novo = await sincronizarGrupo(`https://chat.whatsapp.com/${codigo}`)
+  return novo?.grupoId || null
+}
