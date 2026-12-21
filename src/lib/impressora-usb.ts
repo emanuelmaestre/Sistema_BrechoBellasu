@@ -77,6 +77,25 @@ export function salvarModo(m: ModoImpressora): void {
   try { localStorage.setItem(CHAVE_MODO, m) } catch { /* sem storage: segue */ }
 }
 
+/** Vendor ID da Argox (a confirmar com "Investigar impressora"). */
+const VENDOR_ARGOX = 0x1664
+
+const chaveDaImpressora = (d: { vendorId?: number; productId?: number }) =>
+  `${CHAVE_MODO}:${d.vendorId ?? 0}:${d.productId ?? 0}`
+
+/** Modo lembrado para ESTA impressora; Argox começa em ZPL (PPLZ), as demais no modo global. */
+export function modoDaImpressora(d: { vendorId?: number; productId?: number }): ModoImpressora {
+  try {
+    const v = localStorage.getItem(chaveDaImpressora(d))
+    if (MODOS.some((m) => m.id === v)) return v as ModoImpressora
+  } catch { /* sem storage: cai no padrão */ }
+  return d.vendorId === VENDOR_ARGOX ? "zpl" : modoSalvo()
+}
+
+export function salvarModoDaImpressora(d: { vendorId?: number; productId?: number }, m: ModoImpressora): void {
+  try { localStorage.setItem(chaveDaImpressora(d), m) } catch { /* sem storage: segue */ }
+}
+
 // ─── Conexão ─────────────────────────────────────────────────────
 
 export interface Conexao {
@@ -225,13 +244,17 @@ export function comandoCpcl(preto: Uint8Array, largura: number, altura: number):
   ])
 }
 
-/** ZPL: ^GFA com dados em hexadecimal, bit 1 = preto. */
+/**
+ * ZPL (e PPLZ da Argox OS-214 Plus): ^GFA com dados em hexadecimal, bit 1 = preto.
+ * ^MMT = corte/rasgo por etiqueta, ^LH0,0 zera a origem para o desenho não
+ * herdar deslocamento de um trabalho anterior.
+ */
 export function comandoZpl(preto: Uint8Array, largura: number, altura: number): Uint8Array {
   const bytesLinha = Math.ceil(largura / 8)
   const total = bytesLinha * altura
   return texto(
-    `^XA^PW${largura}^LL${altura}^FO0,0^GFA,${total},${total},${bytesLinha},` +
-    hex(empacotar(preto, largura, altura, 1)) + "^FS^XZ",
+    `^XA^MMT^PW${largura}^LL${altura}^LH0,0^FO0,0^GFA,${total},${total},${bytesLinha},` +
+    hex(empacotar(preto, largura, altura, 1)) + "^FS^PQ1^XZ",
   )
 }
 

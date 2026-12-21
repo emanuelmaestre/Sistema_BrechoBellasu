@@ -41,7 +41,7 @@ describe("linguagens extras", () => {
   })
   it("ZPL leva o bitmap em hexadecimal e CPCL em EG", () => {
     const p = new Uint8Array(8); p[0] = 1
-    expect(new TextDecoder().decode(comandoZpl(p, 8, 1))).toBe("^XA^PW8^LL1^FO0,0^GFA,1,1,1,80^FS^XZ")
+    expect(new TextDecoder().decode(comandoZpl(p, 8, 1))).toBe("^XA^MMT^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,80^FS^PQ1^XZ")
     expect(new TextDecoder("latin1").decode(comandoCpcl(p, 8, 1))).toContain("EG 1 1 0 0 ")
   })
   it("TSPL sem vão troca só o GAP", () => {

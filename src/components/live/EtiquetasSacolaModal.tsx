@@ -250,7 +250,7 @@ export default function EtiquetasSacolaModal({
                 <Ruler size={13}/> Margem de segurança
               </button>
             </div>
-            <ImpressoraUsb nosDaFolha={nosDaFolha} onImpresso={() => setConfirmando(true)}/>
+            <ImpressoraUsb nosDaFolha={nosDaFolha} onImpresso={() => setConfirmando(true)} imprimirNoComputador={imprimir}/>
           </div>
 
           {/* ── AVISOS ── */}

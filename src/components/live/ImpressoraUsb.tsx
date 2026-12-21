@@ -3,11 +3,11 @@
 // Botões de impressão direta por cabo USB. Ver `lib/impressora-usb.ts`.
 
 import { useEffect, useRef, useState } from "react"
-import { Copy, Loader2, Search, Usb } from "lucide-react"
+import { Copy, Loader2, Printer, Search, Usb } from "lucide-react"
 import { etiquetaParaPontos, PNG_PX } from "@/lib/etiqueta-export"
 import {
-  MODOS, conectar, desconectar, enviar, investigar, modoSalvo, montarComando,
-  nomeDaImpressora, pontosDeTeste, reconectar, salvarModo, usbDisponivel,
+  MODOS, conectar, desconectar, enviar, investigar, modoDaImpressora, modoSalvo, montarComando,
+  nomeDaImpressora, pontosDeTeste, reconectar, salvarModo, salvarModoDaImpressora, usbDisponivel,
   type Conexao, type ModoImpressora,
 } from "@/lib/impressora-usb"
 
@@ -18,11 +18,13 @@ const estiloBotao = {
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export default function ImpressoraUsb({
-  nosDaFolha, onImpresso,
+  nosDaFolha, onImpresso, imprimirNoComputador,
 }: {
   nosDaFolha: () => HTMLElement[]
   /** Chamado só depois que TODAS as etiquetas foram enviadas. */
   onImpresso: () => void
+  /** Alternativa via driver do Windows/OS (diálogo de impressão) — sem USB direto. */
+  imprimirNoComputador?: () => void
 }) {
   const [suportado, setSuportado] = useState(false)
   const [conexao, setConexao] = useState<Conexao | null>(null)
@@ -41,7 +43,7 @@ export default function ImpressoraUsb({
       setModo(modoSalvo())
     })
     reconectar().then((c) => {
-      if (c) { conexaoRef.current = c; setConexao(c) }
+      if (c) { conexaoRef.current = c; setConexao(c); setModo(modoDaImpressora(c.dispositivo)) }
     })
     return () => { if (conexaoRef.current) void desconectar(conexaoRef.current) }
   }, [])
@@ -56,13 +58,18 @@ export default function ImpressoraUsb({
 
   if (!suportado) return null
 
-  const escolher = (m: ModoImpressora) => { setModo(m); salvarModo(m) }
+  const escolher = (m: ModoImpressora) => {
+    setModo(m)
+    salvarModo(m)
+    if (conexao) salvarModoDaImpressora(conexao.dispositivo, m)
+  }
   const { largura, altura } = { largura: PNG_PX.largura, altura: PNG_PX.altura }
 
   const conectarAgora = () => tarefa("conectar", async () => {
     const c = await conectar()
     conexaoRef.current = c
     setConexao(c)
+    setModo(modoDaImpressora(c.dispositivo))
   })
 
   const testar = () => tarefa("teste", async () => {
@@ -159,8 +166,24 @@ export default function ImpressoraUsb({
             </button>
           </>
         )}
+        {imprimirNoComputador && (
+          <button
+            onClick={imprimirNoComputador} disabled={ocupado !== null}
+            className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-[12px] font-semibold disabled:opacity-40"
+            style={estiloBotao}
+            title="Abre o diálogo de impressão do navegador, usando o driver da impressora instalado no computador"
+          >
+            <Printer size={13}/> Imprimir pelo computador
+          </button>
+        )}
         {erro && <span className="text-[12px]" style={{ color: "#f87171" }}>{erro}</span>}
       </div>
+      {erro.includes("driver instalado") && imprimirNoComputador && (
+        <p className="text-[11.5px] mt-1.5" style={{ color: "var(--text-muted)" }}>
+          O Windows já reservou a porta USB para o driver da impressora — use o botão
+          &quot;Imprimir pelo computador&quot; acima em vez de conectar por aqui.
+        </p>
+      )}
 
       {rodadaFeita && (
         <div className="mt-2 rounded-xl p-3 text-[12px]" style={estiloBotao}>
