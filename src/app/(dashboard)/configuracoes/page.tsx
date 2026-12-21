@@ -1261,6 +1261,10 @@ function CampanhaWhatsApp() {
   const [modalDisparo, setModalDisparo] = useState(false)
   const [fila, setFila] = useState<{ total: number; duracaoMinMin: number; duracaoMinMax: number; fora_por_grupo?: number } | null>(null)
   const [carregandoFila, setCarregandoFila] = useState(false)
+  const [publico, setPublico] = useState<"todas" | "fora_grupo">("todas")
+  const [grupoPublico, setGrupoPublico] = useState("")
+  const [linkPublicoNovo, setLinkPublicoNovo] = useState("")
+  const [erroFila, setErroFila] = useState<string | null>(null)
 
   // Publicar dentro de um grupo do WhatsApp (uma mensagem só, no grupo)
   const [modalGrupo, setModalGrupo] = useState(false)
@@ -1385,21 +1389,38 @@ function CampanhaWhatsApp() {
     finally { setSalvando(false) }
   }
 
+  async function atualizarFila(modo: "todas" | "fora_grupo", grupo: string) {
+    setPublico(modo); setGrupoPublico(grupo); setErroFila(null); setFila(null)
+    if (modo === "fora_grupo" && !grupo) return
+    setCarregandoFila(true)
+    try {
+      const link = (!midiaTipo && botaoUrl.trim()) || texto.match(/https?:\/\/\S+/)?.[0] || ""
+      const r = await apiGet<NonNullable<typeof fila>>("/admin/broadcast", { publico: modo, grupo, link })
+      setFila(r)
+    } catch (e) {
+      setErroFila(e instanceof Error ? e.message : "Não foi possível carregar a lista de clientes.")
+    } finally { setCarregandoFila(false) }
+  }
+
   async function abrirModalDisparo() {
     if (!texto.trim()) { setErro("Escreva uma mensagem antes de disparar."); return }
     if (botaoErro) { setErro(botaoErro); return }
     if (uploading) { setErro("Aguarde o upload da mídia terminar."); return }
     setCarregandoFila(true); setErro(null)
     try {
-      // Link que a campanha vai mandar (botão ou o primeiro do texto): se for
-      // convite de grupo, o servidor já tira quem está no grupo ou saiu.
       const link = (!midiaTipo && botaoUrl.trim()) || texto.match(/https?:\/\/\S+/)?.[0] || ""
-      const r = await apiGet<{ total: number; duracaoMinMin: number; duracaoMinMax: number; fora_por_grupo?: number }>(
-        "/admin/broadcast", link ? { link } : undefined,
-      )
-      setFila(r); setModalDisparo(true)
-    } catch { setErro("Não foi possível carregar a lista de clientes.") }
-    finally { setCarregandoFila(false) }
+      const codigo = link.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/i)?.[1]
+      const r = await apiGet<{ grupos: { codigo: string; nome: string }[] }>("/admin/grupo-envio")
+      const conhecidos = r.grupos
+      if (codigo && !conhecidos.some(g => g.codigo === codigo)) {
+        conhecidos.push({ codigo, nome: "Grupo do convite da mensagem" })
+      }
+      setGrupos(conhecidos); setLinkPublicoNovo("")
+      setModalDisparo(true)
+      await atualizarFila(codigo ? "fora_grupo" : "todas", codigo ?? conhecidos[0]?.codigo ?? "")
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar os grupos.")
+    } finally { setCarregandoFila(false) }
   }
 
   async function abrirModalGrupo() {
@@ -1430,13 +1451,15 @@ function CampanhaWhatsApp() {
   }
 
   async function confirmarDisparo() {
-    setSalvando(true)
+    if (!fila?.total || carregandoFila || erroFila || (publico === "fora_grupo" && linkPublicoNovo.trim())) return
+    setSalvando(true); setErro(null)
     try {
       // Salva/atualiza campanha com status "enviando"
       const r = await apiPost<{ campanha: Campanha }>("/admin/campanhas", {
         id: editandoId ?? undefined,
         texto, midia_tipo: midiaTipo, midia_url: midiaUrl, midia_nome: midiaNome,
         ...dadosBotao(),
+        publico, grupo_publico: publico === "fora_grupo" ? grupoPublico : null,
       })
       const campanhaId = r.campanha.id
       const titulo = texto.slice(0, 40) + (texto.length > 40 ? "…" : "")
@@ -1446,7 +1469,7 @@ function CampanhaWhatsApp() {
       limparComposer()
       setAba("historico")
       await carregarHistorico()
-    } catch { setErro("Falha ao iniciar disparo.") }
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao iniciar disparo.") }
     finally { setSalvando(false) }
   }
 
@@ -1995,7 +2018,7 @@ function CampanhaWhatsApp() {
 
       {/* Modal de confirmação de disparo */}
       <AnimatePresence>
-        {modalDisparo && fila && (
+        {modalDisparo && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-[60] flex items-center justify-center p-4"
             style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }}
@@ -2005,7 +2028,7 @@ function CampanhaWhatsApp() {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0 }}
               transition={{ type: "spring", stiffness: 300, damping: 24 }}
-              className="w-full max-w-sm rounded-3xl overflow-hidden"
+              className="w-full max-w-sm max-h-[90dvh] rounded-3xl overflow-y-auto"
               style={{ background: "var(--bg-card)", border: "1.5px solid rgba(37,211,102,0.3)" }}
               onClick={e => e.stopPropagation()}>
 
@@ -2022,6 +2045,46 @@ function CampanhaWhatsApp() {
               </div>
 
               <div className="p-5 space-y-4">
+                <fieldset disabled={carregandoFila || salvando} className="space-y-2">
+                  <legend className="text-xs font-bold mb-2" style={{ color: "var(--text-primary)" }}>Quem deve receber?</legend>
+                  {([
+                    ["todas", "Todas as clientes"],
+                    ["fora_grupo", "Todas, exceto quem está no grupo"],
+                  ] as const).map(([modo, rotulo]) => (
+                    <label key={modo} className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                      style={{ background: "var(--bg-surface)", color: "var(--text-primary)", border: publico === modo ? "1px solid #25d366" : "1px solid var(--border)" }}>
+                      <input type="radio" name="publico-campanha" checked={publico === modo}
+                        onChange={() => atualizarFila(modo, grupoPublico)} className="accent-[#25d366]" />
+                      {rotulo}
+                    </label>
+                  ))}
+                  {publico === "fora_grupo" && (
+                    <>
+                      <select aria-label="Grupo a excluir" value={grupoPublico}
+                        onChange={e => { setLinkPublicoNovo(""); void atualizarFila(publico, e.target.value) }}
+                        className="w-full rounded-xl px-3 py-2.5 text-xs"
+                        style={{ background: "var(--bg-surface)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
+                        <option value="">Selecione o grupo</option>
+                        {grupos.map(g => <option key={g.codigo} value={g.codigo}>{g.nome}</option>)}
+                      </select>
+                      <div className="flex gap-2">
+                        <input aria-label="Link de convite de outro grupo" placeholder="Ou cole o link do grupo"
+                          value={linkPublicoNovo} onChange={e => setLinkPublicoNovo(e.target.value)}
+                          className="min-w-0 flex-1 rounded-xl px-3 py-2 text-xs"
+                          style={{ background: "var(--bg-surface)", color: "var(--text-primary)", border: "1px solid var(--border)" }} />
+                        <button type="button" disabled={!linkPublicoNovo.trim()} onClick={() => {
+                          const codigo = linkPublicoNovo.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/i)?.[1]
+                          if (!codigo) { setErroFila("Informe um link de convite válido."); return }
+                          if (!grupos.some(g => g.codigo === codigo)) setGrupos(g => [...g, { codigo, nome: "Grupo informado" }])
+                          setLinkPublicoNovo(""); void atualizarFila(publico, codigo)
+                        }} className="text-xs font-bold px-2 rounded-xl disabled:opacity-50" style={{ color: "#25d366" }}>Consultar</button>
+                      </div>
+                    </>
+                  )}
+                </fieldset>
+                {(erroFila || erro) && <p role="alert" className="text-xs text-red-400">{erroFila || erro}</p>}
+                {carregandoFila && <p className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}><Loader2 size={14} className="animate-spin" /> Consultando destinatários…</p>}
+                {fila && <>
                 {/* Contagem animada */}
                 <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }}
                   className="text-center py-4 rounded-2xl"
@@ -2032,8 +2095,7 @@ function CampanhaWhatsApp() {
                   <p className="text-xs mt-1 font-bold" style={{ color: "var(--text-muted)" }}>clientes com WhatsApp autorizado</p>
                   {!!fila.fora_por_grupo && (
                     <p className="text-[11px] mt-2" style={{ color: "var(--text-secondary)" }}>
-                      {fila.fora_por_grupo} {fila.fora_por_grupo === 1 ? "cliente ficou" : "clientes ficaram"} de fora porque já
-                      {fila.fora_por_grupo === 1 ? " está" : " estão"} no grupo ou entrou e saiu.
+                      {fila.fora_por_grupo} {fila.fora_por_grupo === 1 ? "cliente ficou" : "clientes ficaram"} de fora pelo filtro do grupo.
                     </p>
                   )}
                 </motion.div>
@@ -2050,6 +2112,7 @@ function CampanhaWhatsApp() {
                   </div>
                 </div>
 
+                </>}
                 {/* Aviso LGPD */}
                 <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl"
                   style={{ background: "rgba(99,102,241,0.06)", border: "1px solid rgba(99,102,241,0.2)" }}>
@@ -2066,7 +2129,7 @@ function CampanhaWhatsApp() {
                     style={{ background: "var(--bg-surface)", color: "var(--text-secondary)" }}>
                     Cancelar
                   </button>
-                  <button onClick={confirmarDisparo} disabled={salvando}
+                  <button onClick={confirmarDisparo} disabled={salvando || carregandoFila || !fila?.total || !!erroFila || (publico === "fora_grupo" && !!linkPublicoNovo.trim())}
                     className="flex-1 py-3 rounded-xl text-sm font-black text-white flex items-center justify-center gap-2 disabled:opacity-50"
                     style={{ background: "linear-gradient(135deg,#25d366,#128c7e)" }}>
                     {salvando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}

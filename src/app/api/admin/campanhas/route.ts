@@ -8,6 +8,7 @@ import {
 } from "@/lib/campanha-seguranca"
 import { lerBotoes, normalizarBotao, salvarBotao } from "@/lib/campanha-botao"
 import { codigoConvite } from "@/lib/grupo-whatsapp"
+import { normalizarPublico, salvarPublico } from "@/lib/campanha-publico"
 import { lerLinksSalvos } from "@/lib/campanha-links"
 
 export const dynamic = "force-dynamic"
@@ -64,6 +65,11 @@ export const GET = withAdminAuth(async () => {
 export const POST = withAdminAuth(async (req: NextRequest) => {
   const body = await req.json().catch(() => null) as Record<string, unknown> | null
   if (!body) return NextResponse.json({ erro: "JSON invalido." }, { status: 400 })
+
+  const publico = body.publico === undefined ? null : normalizarPublico(body.publico, body.grupo_publico)
+  if (body.publico !== undefined && !publico) {
+    return NextResponse.json({ erro: "Selecione um público e um grupo válido." }, { status: 400 })
+  }
 
   const texto = normalizeCampaignText(body.texto)
   const media = normalizeCampaignMedia(body)
@@ -136,6 +142,8 @@ export const POST = withAdminAuth(async (req: NextRequest) => {
   }
 
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 })
+  const { error: publicoError } = await salvarPublico(data.id, publico)
+  if (publicoError) return NextResponse.json({ erro: "Falha ao salvar o público da campanha." }, { status: 500 })
   await salvarBotao(data.id, botao)
   return NextResponse.json({ campanha: { ...data, botao_url: botao?.url ?? null, botao_texto: botao?.texto ?? null } })
 })

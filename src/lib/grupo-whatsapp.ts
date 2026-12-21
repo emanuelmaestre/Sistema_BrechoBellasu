@@ -53,7 +53,7 @@ async function lerEstado(codigo: string): Promise<EstadoGrupo | null> {
  * Devolve o estado salvo, ou null se não foi possível ler o grupo
  * (nesse caso o estado anterior continua valendo).
  */
-export async function sincronizarGrupo(urlConvite: string): Promise<EstadoGrupo | null> {
+export async function sincronizarGrupo(urlConvite: string, aceitarEstadoAnterior = true): Promise<EstadoGrupo | null> {
   const codigo = codigoConvite(urlConvite)
   if (!codigo) return null
   type Participante = { phone?: string }
@@ -61,12 +61,12 @@ export async function sincronizarGrupo(urlConvite: string): Promise<EstadoGrupo 
   try {
     const url = `${zapiBase()}/group-invitation-metadata?url=${encodeURIComponent(`https://chat.whatsapp.com/${codigo}`)}`
     const res = await fetch(url, { headers: authHeaders(), signal: AbortSignal.timeout(20000) })
-    if (!res.ok) return lerEstado(codigo)
+    if (!res.ok) return aceitarEstadoAnterior ? lerEstado(codigo) : null
     json = await res.json()
   } catch {
-    return lerEstado(codigo)
+    return aceitarEstadoAnterior ? lerEstado(codigo) : null
   }
-  if (!Array.isArray(json.participants)) return lerEstado(codigo)
+  if (!Array.isArray(json.participants)) return aceitarEstadoAnterior ? lerEstado(codigo) : null
 
   // Pelo convite o WhatsApp só mostra parte dos participantes. Se o número
   // da loja estiver no grupo, /group-metadata devolve a lista inteira.
@@ -108,8 +108,8 @@ export async function sincronizarGrupo(urlConvite: string): Promise<EstadoGrupo 
     total_participantes: json.participantsCount ?? participantes.length,
     membros,
   }
-  await createServerClient().from("configuracoes").upsert({ chave: chaveConfig(codigo), valor: estado }, { onConflict: "chave" })
-  return estado
+  const { error } = await createServerClient().from("configuracoes").upsert({ chave: chaveConfig(codigo), valor: estado }, { onConflict: "chave" })
+  return error && !aceitarEstadoAnterior ? null : estado
 }
 
 /** Telefones (chaveTelefone) que não devem receber o convite: no grupo ou saíram. */
@@ -118,6 +118,15 @@ export async function chavesSemConvite(urlConvite: string, sincronizar = true): 
   if (!codigo) return new Set()
   const estado = sincronizar ? await sincronizarGrupo(urlConvite) : await lerEstado(codigo)
   return new Set(Object.keys(estado?.membros ?? {}))
+}
+
+/** Participantes atuais de um grupo, somente quando a lista é completa. */
+export async function chavesDoGrupo(codigo: string, sincronizar = true, incluirExMembros = false): Promise<Set<string> | null> {
+  const estado = sincronizar
+    ? await sincronizarGrupo(`https://chat.whatsapp.com/${codigo}`, false)
+    : await lerEstado(codigo)
+  if (!estado?.lista_completa) return null
+  return new Set(Object.entries(estado.membros).filter(([, membro]) => incluirExMembros || membro.status === "no_grupo").map(([chave]) => chave))
 }
 
 export interface GrupoConhecido { codigo: string; nome: string; grupoId: string }

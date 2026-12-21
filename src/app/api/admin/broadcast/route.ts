@@ -3,7 +3,8 @@ import { createServerClient } from "@/lib/supabase"
 import { enviarTexto, enviarImagem, enviarVideo, enviarBotaoLink } from "@/lib/zapi"
 import { lerBotao } from "@/lib/campanha-botao"
 import { montarComSaudacao } from "@/lib/campanha-saudacoes"
-import { chaveTelefone, chavesSemConvite, codigoConvite } from "@/lib/grupo-whatsapp"
+import { chaveTelefone, chavesDoGrupo, chavesSemConvite, codigoConvite } from "@/lib/grupo-whatsapp"
+import { lerPublico, normalizarPublico } from "@/lib/campanha-publico"
 import { buildBroadcastMessage } from "@/lib/broadcast-message-builder"
 import { withAdminAuth } from "@/lib/with-auth"
 import { getClientIp, rateLimit } from "@/lib/rateLimit"
@@ -32,6 +33,9 @@ export const GET = withAdminAuth(async (req: NextRequest) => {
   // Link que a campanha vai mandar: o "link" da tela (prévia do disparo)
   // ou, com campanha_id, o botão salvo / primeiro link do texto.
   let linkCampanha = req.nextUrl.searchParams.get("link")
+  const modo = req.nextUrl.searchParams.get("publico")
+  let publico = modo === null ? null : normalizarPublico(modo, req.nextUrl.searchParams.get("grupo"))
+  if (modo !== null && !publico) return NextResponse.json({ erro: "Selecione um grupo válido." }, { status: 400 })
   const campanhaIdParam = req.nextUrl.searchParams.get("campanha_id")
   if (campanhaIdParam !== null) {
     const campanhaId = parsePositiveInteger(campanhaIdParam)
@@ -50,13 +54,19 @@ export const GET = withAdminAuth(async (req: NextRequest) => {
     clientes = clientes.filter(cliente => !idsProcessados.has(cliente.id))
 
     const { data: camp } = await sb.from("campanhas").select("texto").eq("id", campanhaId).maybeSingle()
+    const config = await lerPublico(campanhaId)
+    if (config.error) return NextResponse.json({ erro: "Falha ao carregar o público da campanha." }, { status: 500 })
+    publico = config.publico
     linkCampanha = (await lerBotao(campanhaId))?.url ?? primeiroLink(camp?.texto ?? "")
   }
 
-  // Convite de grupo: quem já está no grupo, ou entrou e saiu, fica fora.
+  // Campanhas antigas mantêm o filtro automático do convite.
   let foraPorGrupo = 0
-  if (codigoConvite(linkCampanha)) {
-    const semConvite = await chavesSemConvite(linkCampanha!)
+  if (publico?.modo === "fora_grupo" || (!publico && codigoConvite(linkCampanha))) {
+    const semConvite = publico?.modo === "fora_grupo"
+      ? await chavesDoGrupo(publico.grupo, true, codigoConvite(linkCampanha) === publico.grupo)
+      : await chavesSemConvite(linkCampanha!)
+    if (!semConvite) return NextResponse.json({ erro: "Não foi possível consultar a lista completa do grupo. Confira a conexão do WhatsApp e se a loja participa do grupo." }, { status: 503 })
     const antes = clientes.length
     clientes = clientes.filter(c => {
       const k = chaveTelefone(c.celular)
@@ -134,6 +144,18 @@ export const POST = withAdminAuth(async (req: NextRequest, _ctx, auth) => {
       },
       { status: 422 }
     )
+  }
+
+  const config = await lerPublico(campanhaId)
+  if (config.error) return NextResponse.json({ erro: "Falha ao carregar o público da campanha." }, { status: 500 })
+  if (config.publico?.modo === "fora_grupo") {
+    const link = (await lerBotao(campanhaId))?.url ?? primeiroLink(camp.texto)
+    const membros = await chavesDoGrupo(config.publico.grupo, false, codigoConvite(link) === config.publico.grupo)
+    if (!membros) return NextResponse.json({ erro: "Lista de participantes do grupo indisponível." }, { status: 503 })
+    const telefone = chaveTelefone(cliente.celular)
+    if (telefone && membros.has(telefone)) {
+      return NextResponse.json({ status: "ignorada", detalhe: "Cliente já está no grupo.", cliente: cliente.nome })
+    }
   }
 
   // A chave unica impede duplicidade ao retomar a campanha ou usar duas abas.
