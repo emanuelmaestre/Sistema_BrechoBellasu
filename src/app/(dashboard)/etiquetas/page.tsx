@@ -192,13 +192,32 @@ const variants = {
 
 type CepStatus = "idle" | "buscando" | "encontrado" | "invalido" | "manual"
 
+// ── Código de rastreio que copia ao tocar ──────────────────
+function CopiarCodigo({ codigo }: { codigo: string }) {
+  const [ok, setOk] = useState(false)
+  return (
+    <button type="button" title="Copiar código de rastreio"
+      onClick={async () => {
+        try { await navigator.clipboard.writeText(codigo); setOk(true); setTimeout(() => setOk(false), 1500) } catch { /* sem permissão */ }
+      }}
+      className="inline-flex items-center gap-1 text-[10px] font-mono max-w-[150px] hover:underline"
+      style={{ color: ok ? "#10b981" : "var(--text-muted)" }}>
+      <span className="truncate">{ok ? "Copiado!" : codigo}</span>
+      {ok ? <Check size={10} className="shrink-0" /> : <Copy size={10} className="shrink-0" />}
+    </button>
+  )
+}
+
 // ── Modal Rastreio ─────────────────────────────────────────
 function ModalRastreio({
   orderId,
   carrier,
+  codigo,
   onClose,
 }: {
   orderId: string
+  /** Código já conhecido pela lista, usado se a transportadora não devolver */
+  codigo?: string | null
   carrier: "melhorenvio" | "superfrete"
   onClose: () => void
 }) {
@@ -209,19 +228,21 @@ function ModalRastreio({
     ),
     staleTime: 120_000,
   })
-  const [copiado, setCopiado] = useState(false)
+  const [copiado, setCopiado] = useState<"codigo" | "link" | null>(null)
 
-  const linkRastreio = data?.tracking
+  const codigoRastreio = data?.tracking || codigo || ""
+  const linkRastreio = codigoRastreio
     ? carrier === "superfrete"
-      ? `https://superfrete.com/rastreio/${data.tracking}`
-      : `https://www.melhorrastreio.com.br/rastreio/${data.tracking}`
+      ? `https://superfrete.com/rastreio/${codigoRastreio}`
+      : `https://www.melhorrastreio.com.br/rastreio/${codigoRastreio}`
     : null
 
-  async function copiarLink() {
-    if (!linkRastreio) return
-    await navigator.clipboard.writeText(linkRastreio)
-    setCopiado(true)
-    setTimeout(() => setCopiado(false), 2000)
+  async function copiar(oque: "codigo" | "link") {
+    const valor = oque === "codigo" ? codigoRastreio : linkRastreio
+    if (!valor) return
+    try { await navigator.clipboard.writeText(valor) } catch { return }
+    setCopiado(oque)
+    setTimeout(() => setCopiado(null), 2000)
   }
 
   useEffect(() => {
@@ -272,18 +293,25 @@ function ModalRastreio({
                   <Info size={12} style={{ color: "var(--text-muted)" }} />
                   <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>Código de rastreio</p>
                 </div>
-                <p className="text-sm font-mono font-bold break-all" style={{ color: "var(--text-primary)" }}>{data.tracking}</p>
+                <p className="text-sm font-mono font-bold break-all" style={{ color: "var(--text-primary)" }}>{codigoRastreio || "—"}</p>
+                {!codigoRastreio && (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>O código aparece depois que a etiqueta é paga e gerada.</p>
+                )}
                 {linkRastreio && (
-                  <motion.button onClick={copiarLink} whileTap={{ scale: 0.97 }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all"
-                    style={{
-                      background: copiado ? "rgba(16,185,129,0.12)" : "var(--accent-bg)",
-                      color: copiado ? "#10b981" : "var(--accent)",
-                      border: `1px solid ${copiado ? "rgba(16,185,129,0.3)" : "rgba(99,102,241,0.25)"}`,
-                    }}>
-                    {copiado ? <Check size={13} /> : <Copy size={13} />}
-                    {copiado ? "Link copiado!" : "Copiar link de rastreio"}
-                  </motion.button>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["codigo", "link"] as const).map(k => (
+                      <motion.button key={k} onClick={() => copiar(k)} whileTap={{ scale: 0.97 }}
+                        className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold transition-all"
+                        style={{
+                          background: copiado === k ? "rgba(16,185,129,0.12)" : "var(--accent-bg)",
+                          color: copiado === k ? "#10b981" : "var(--accent)",
+                          border: `1px solid ${copiado === k ? "rgba(16,185,129,0.3)" : "rgba(99,102,241,0.25)"}`,
+                        }}>
+                        {copiado === k ? <Check size={13} /> : <Copy size={13} />}
+                        {copiado === k ? "Copiado!" : k === "codigo" ? "Copiar código" : "Copiar link"}
+                      </motion.button>
+                    ))}
+                  </div>
                 )}
               </div>
 
@@ -1310,6 +1338,7 @@ export default function EtiquetasPage() {
   const [rastreioMeta, setRastreio] = useState<{
     orderId: string
     carrier: "melhorenvio" | "superfrete"
+    codigo?: string | null
   } | null>(null)
   const [page, setPage]               = useState(1)
 
@@ -1833,7 +1862,7 @@ export default function EtiquetasPage() {
                           {st.label}
                         </span>
                         {e.protocol && <span className="text-[10px] font-mono" style={{ color: "var(--text-muted)" }}>{e.protocol}</span>}
-                        {e.tracking && <span className="text-[10px] font-mono truncate max-w-[100px]" style={{ color: "var(--text-muted)" }}>{e.tracking}</span>}
+                        {e.tracking && <CopiarCodigo codigo={e.tracking} />}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -1849,8 +1878,9 @@ export default function EtiquetasPage() {
                       {(e.tracking || ["released","generated","posted","received","delivered","undelivered"].includes(e.status)) && (
                         <button
                           onClick={() => setRastreio({
-                            orderId: e.carrier === "superfrete" ? (e.tracking ?? e.id) : e.id,
+                            orderId: e.id,
                             carrier: e.carrier === "superfrete" ? "superfrete" : "melhorenvio",
+                            codigo: e.tracking,
                           })}
                           className="p-1.5 rounded-lg transition-all"
                           style={{ color: "var(--text-muted)" }}
@@ -1920,6 +1950,7 @@ export default function EtiquetasPage() {
           <ModalRastreio
             orderId={rastreioMeta.orderId}
             carrier={rastreioMeta.carrier}
+            codigo={rastreioMeta.codigo}
             onClose={() => setRastreio(null)}
           />
         )}

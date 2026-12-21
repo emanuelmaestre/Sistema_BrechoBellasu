@@ -204,11 +204,13 @@ export async function rastrearEtiqueta(
     // Melhor Envio devolve { "ORD-xxx": { tracking, events } }
     const item = raw[orderId] ?? Object.values(raw)[0]
     // Etiqueta gerada mas ainda não postada — retorna events vazio
-    if (!item) return { tracking: orderId, events: [] }
-    return item
+    // Sem código ainda: devolve vazio, nunca o ID interno do pedido (a tela
+    // mostrava esse UUID como se fosse o código de rastreio).
+    if (!item) return { tracking: "", events: [] }
+    return { tracking: item.tracking ?? "", events: Array.isArray(item.events) ? item.events : [] }
   } catch {
     // Etiqueta sem histórico de rastreio ainda (não postada/sem coleta registrada)
-    return { tracking: orderId, events: [] }
+    return { tracking: "", events: [] }
   }
 }
 

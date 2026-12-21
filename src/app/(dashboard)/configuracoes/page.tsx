@@ -1450,6 +1450,14 @@ function CampanhaWhatsApp() {
     finally { setSalvando(false) }
   }
 
+  // Retoma uma campanha que parou no meio: o servidor já tira quem recebeu.
+  function continuarCampanha(c: Campanha) {
+    const titulo = c.texto.slice(0, 40) + (c.texto.length > 40 ? "…" : "")
+    const ok = iniciarBroadcast({ campanhaId: c.id, campanhaTitulo: titulo, retomando: true })
+    if (!ok) { setErro("Já existe um envio em andamento. Aguarde terminar."); return }
+    void carregarHistorico()
+  }
+
   function editarCampanha(c: Campanha) {
     setTexto(c.texto)
     setMidiaTipo(c.midia_tipo)
@@ -1917,6 +1925,8 @@ function CampanhaWhatsApp() {
                         <div className="shrink-0 mt-0.5">
                           {c.status === "rascunho" ? (
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b" }}>RASCUNHO</span>
+                          ) : c.status === "enviando" && !jobRodando ? (
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b" }}>PARADA</span>
                           ) : c.status === "enviando" ? (
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1" style={{ background: "rgba(99,102,241,0.12)", color: "var(--accent)" }}>
                               <Loader2 size={9} className="animate-spin" />ENVIANDO
@@ -1935,9 +1945,9 @@ function CampanhaWhatsApp() {
                                 {c.midia_tipo}
                               </span>
                             )}
-                            {c.status === "enviada" && (
+                            {(c.status === "enviada" || c.enviadas > 0 || c.erros > 0) && (
                               <>
-                                <span className="flex items-center gap-1"><Users2 size={10} />{c.total_clientes} clientes</span>
+                                {c.total_clientes > 0 && <span className="flex items-center gap-1"><Users2 size={10} />{c.total_clientes} clientes</span>}
                                 <span style={{ color: "#25d366" }}>✓ {c.enviadas} enviadas</span>
                                 {c.erros > 0 && <span style={{ color: "#ef4444" }}>✗ {c.erros} erros</span>}
                               </>
@@ -1951,6 +1961,13 @@ function CampanhaWhatsApp() {
 
                         {/* Ações */}
                         <div className="flex items-center gap-1 shrink-0">
+                          {c.status !== "enviada" && (c.status === "enviando" || c.enviadas > 0 || c.erros > 0) && !jobRodando && (
+                            <button onClick={() => continuarCampanha(c)} title="Continuar o envio para quem ainda não recebeu"
+                              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold"
+                              style={{ background: "rgba(37,211,102,0.12)", color: "#25d366" }}>
+                              <Play size={11} /> Continuar
+                            </button>
+                          )}
                           <button onClick={() => editarCampanha(c)} title="Editar"
                             className="p-1.5 rounded-lg transition-colors"
                             style={{ color: "var(--text-muted)" }}

@@ -16,7 +16,7 @@ export const POST = withAuth(async (
 
   const { data: cliente, error } = await sb
     .from("clientes")
-    .select("id,nome,apelido,instagram,celular,cidade,google_contact_id")
+    .select("id,nome,apelido,instagram,celular,cidade,google_contact_id,google_sync_tentativas")
     .eq("id", id)
     .single()
 
@@ -29,7 +29,7 @@ export const POST = withAuth(async (
     .update({
       google_sync_status:    "sincronizando",
       google_sync_tentativa: new Date().toISOString(),
-      google_sync_tentativas: (cliente as Record<string, number>).google_sync_tentativas ?? 0 + 1,
+      google_sync_tentativas: ((cliente as Record<string, number | null>).google_sync_tentativas ?? 0) + 1,
     })
     .eq("id", id)
 
